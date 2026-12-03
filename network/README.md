@@ -6,6 +6,10 @@ One federation, one mission, one future. Members claim a handle, stand in one of
 
 This app lives in the `oisadaptive-site` repository under `network/` — the network is the site at `oisadaptive.com`.
 
+## Cloudflare port — the $0 production version
+
+The version that goes live runs on Cloudflare's free tier, not on a Node server: Pages Functions (`functions/` at the repo root) + D1 + R2, with the frontend at `app/`. It is the same API and the same frontend — `network/` is the local-dev version of the same app (Node + SQLite + local disk). See `DEPLOY-CLOUDFLARE.md` at the repo root for the exact steps (create the D1 database, wire the bindings, deploy). No Stream and no paid services: video plays direct from R2.
+
 ## Account model — handle-only, by design
 
 There are no passwords, no phone numbers, and no face scans — ever. A member claims a handle (lowercase letters/numbers/underscore, 3–30 chars) and that handle is their identity. The client stores the claimed handle in `localStorage` and sends it as the `X-Profile-Handle` header; the server rejects writes when the header handle does not exist. Handles claimed on a device can be switched between from the header profile switcher.
@@ -66,15 +70,11 @@ The server parses `multipart/form-data` by hand (video uploads, MP4/WebM/MOV, ma
 
 ## What it needs to go live
 
-This build runs fully offline on localhost and is a working app, not a demo. Going live needs:
-
-1. **A host to run the Node server** — any VPS / container host that can run `node dist/server.js` persistently (the app is a long-running server, not static files, because it has to save profiles, posts, follows, and videos).
-2. **A persistent disk or managed database for SQLite** — the DB file and `data/uploads/` must survive restarts; on a host with ephemeral disks, move the DB to a persistent volume or a managed SQLite-compatible store.
-3. **Video storage + transcoding for production** — uploads today are stored raw (≤25 MB, MP4/WebM/MOV) and served from disk. At real scale that wants object storage, transcoding to adaptive renditions, and a CDN.
+The production version is the Cloudflare port (Pages Functions + D1 + R2) — see `DEPLOY-CLOUDFLARE.md` at the repo root. It needs: (1) the D1 database created (`obsidian-network`) and bound as `DB`; (2) the R2 bucket bound as `MEDIA` (bucket `obsidian-network-media` already exists); (3) the branch merged to Master (Pages auto-deploys). No Node server host is needed for the live version. This Node build remains the local-dev version.
 
 ## Open decisions
 
-- **Video service / budget** — e.g. Cloudflare Stream is usage-priced per minute stored/delivered and needs a payment method on the account. Which video service (if any) and what budget is undecided.
+- **Video** — Cloudflare Stream ($5/month) is DEFERRED — no paying for anything until the product makes money. Video plays direct from R2 (`/media/`), no Stream. Transcoding / adaptive streaming is a later decision, once there is revenue.
 - **Account model** — currently handle-only, no passwords, by design. Whether to add any stronger identity later (and what kind) is an open decision for Gregory, not something to bolt on silently.
 - **The network's address** — decided: it lives on `oisadaptive.com` itself, not a subdomain or a path. The code now lives in the `oisadaptive-site` repository under `network/`; publishing it there (host + deployment) is still a separate step.
 

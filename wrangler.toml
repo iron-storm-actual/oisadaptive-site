@@ -1,0 +1,19 @@
+# Cloudflare Pages project for oisadaptive.com.
+# The front door (index.html) and the network app frontend (app/) are static
+# files served by Pages. The network API is Pages Functions in functions/.
+# R2 is bound here. D1 is bound after the database is created (see
+# DEPLOY-CLOUDFLARE.md) — uncomment the block below and fill in the real ID.
+name = "oisadaptive-site"
+compatibility_date = "2026-02-18"
+pages_build_output_dir = "."
+
+[[r2_buckets]]
+binding = "MEDIA"
+bucket_name = "obsidian-network-media"
+
+# D1 database — create it first, then uncomment and fill in the real ID:
+#   wrangler d1 create obsidian-network
+# [[d1_databases]]
+# binding = "DB"
+# database_name = "obsidian-network"
+# database_id = "REPLACE_WITH_D1_DATABASE_ID"
