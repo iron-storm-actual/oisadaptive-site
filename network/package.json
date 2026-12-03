@@ -1,0 +1,1 @@
+{"description":"Obsidian Social Network — the federated network of Obsidian Integrated Systems Inc. (OIS Adaptive). Handle-only membership, 16 pillars, text + video posts.","devDependencies":{"@types/node":"^26.6.11","typescript":"^5.9.3"},"name":"obsidian-network","private":true,"scripts":{"build":"tsc","start":"node dist/server.js"},"type":"module","version":"0.1.0"}
