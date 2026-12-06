@@ -43,6 +43,9 @@
       <button data-tab="feed" class="tab active">Feed</button>
       <button data-tab="videos" class="tab">Videos</button>
       <button data-tab="pillars" class="tab">Pillars</button>
+      <button data-tab="groups" class="tab">Groups</button>
+      <button data-tab="sessions" class="tab">Sessions</button>
+      <button data-tab="votes" class="tab">Votes</button>
       <button data-tab="federation" class="tab">Federation</button>
       <button data-tab="people" class="tab">People</button>
     </nav>
@@ -55,6 +58,7 @@
 
   <main>
     <section id="tab-feed" class="tab-pane">
+      <div id="live-now-banner" class="live-banner hidden"></div>
       <div class="composer card">
         <div class="composer-head"><strong id="composer-who"></strong><span class="muted"> — what is the federation building today?</span></div>
         <textarea id="composer-body" maxlength="500" rows="3" placeholder="Share an update (500 characters max)…"></textarea>
@@ -90,6 +94,108 @@
       <div id="pillar-grid" class="pillar-grid"></div>
       <div id="pillar-detail" class="pillar-detail hidden"></div>
     </section>
+
+<section id="tab-groups" class="tab-pane hidden">
+  <h2>Groups</h2>
+  <p class="muted">The gathering places. Deliberation happens in groups; the feed is the public square. Each pillar has its own group — home of its secretariat and cohorts — and any member can start a group for a cohort or a topic. Council sessions are announced here and in the feed.</p>
+
+  <div class="card composer">
+    <h3>Start a group</h3>
+    <label>Group name <input id="group-create-name" maxlength="80" placeholder="e.g. Physicists cohort" autocomplete="off"></label>
+    <label>Description <textarea id="group-create-description" maxlength="500" rows="2" placeholder="What does this group gather around? (500 characters max)"></textarea></label>
+    <div class="comment-row">
+      <select id="group-create-kind" title="Kind">
+        <option value="cohort">Cohort — a group of people (physicists, engineers…)</option>
+        <option value="topic">Topic — a subject to deliberate on</option>
+      </select>
+      <select id="group-create-visibility" title="Visibility">
+        <option value="public">Public — anyone can see it</option>
+        <option value="private">Private — members only</option>
+      </select>
+    </div>
+    <label>Pillar (optional) <span class="hint">Tie the group to one of the 16 pillars.</span>
+      <select id="group-create-pillar"></select>
+    </label>
+    <div class="composer-row">
+      <button id="group-create-btn" class="btn-primary">Create group</button>
+    </div>
+    <p id="group-create-error" class="error"></p>
+  </div>
+
+  <div id="group-list" class="pillar-grid"></div>
+  <div id="group-detail" class="pillar-detail hidden"></div>
+</section>
+
+<section id="tab-sessions" class="tab-pane hidden">
+  <h2>Council sessions</h2>
+  <p class="muted">When the Council convenes the secretariats, it meets here. A session is a scheduled event: a date, a time, an agenda — and a record of who is coming. Sessions are open to every member; nothing here seats anyone and nothing here is a vote.</p>
+
+  <form id="event-form" class="card composer event-form">
+    <h3>Schedule a session</h3>
+    <label>Title <input id="event-title" maxlength="120" required placeholder="e.g. Council session — Technology &amp; AI"></label>
+    <div class="form-row">
+      <label>Starts <input id="event-starts" type="datetime-local" required></label>
+      <label>Ends (optional) <input id="event-ends" type="datetime-local"></label>
+    </div>
+    <label>Description <textarea id="event-description" maxlength="1000" rows="2" placeholder="What is this session about? (optional)"></textarea></label>
+    <label>Agenda <textarea id="event-agenda" maxlength="2000" rows="4" placeholder="The running order — what gets decided, who speaks, what comes out of it. (optional)"></textarea></label>
+    <div class="form-row">
+      <label>Group (optional) <select id="event-group"><option value="">— No group —</option></select></label>
+      <label>Pillar (optional) <select id="event-pillar"><option value="">— No pillar —</option></select></label>
+    </div>
+    <p class="muted">Times are entered in your local time and stored as UTC. If no end time is given, a session counts as live for 2 hours from its start.</p>
+    <button class="btn-primary" type="submit">Schedule session</button>
+    <p id="event-error" class="error"></p>
+  </form>
+
+  <div class="scope-toggle">
+    <select id="event-pillar-filter" title="Filter by pillar"><option value="">All pillars</option></select>
+    <select id="event-group-filter"><option value="">All groups</option></select>
+  </div>
+
+  <h3>Upcoming</h3>
+  <div id="events-upcoming" class="feed-list"></div>
+
+  <h3>Past sessions</h3>
+  <div id="events-past" class="feed-list"></div>
+
+  <div id="event-detail" class="pillar-detail hidden"></div>
+</section>
+
+<section id="tab-votes" class="tab-pane hidden">
+  <h2>Votes</h2>
+  <p class="muted">The public votes on who sits in each pillar chair — a signal of rapport with the people. Council votes on proposals work the same way, with a public record of who voted how.</p>
+  <p class="advisory-note">Advisory vote — seats are filled by OIS outreach. Voting here shows rapport; it does not seat anyone.</p>
+
+  <h3>Seat vote — who sits in each chair?</h3>
+  <label>Choose a pillar
+    <select id="vote-pillar-select"></select>
+  </label>
+  <p id="seat-vote-summary" class="muted"></p>
+  <div id="seat-vote-list" class="candidate-list"></div>
+
+  <h3>Stand for a seat</h3>
+  <p class="muted">Members only. Your declaration is public: who you are, your schooling and background, which part of the pillar you take part in and are mastering, and the mentorship, internship, or apprenticeship you offer.</p>
+  <p class="muted">Declaring for: <strong id="cand-pillar-name">—</strong> (change the pillar above to declare elsewhere).</p>
+  <form id="candidate-form" class="card">
+    <label>Statement — why you should sit in this chair
+      <textarea id="cand-statement" maxlength="500" rows="3" required placeholder="What you bring, and why the people should trust you with this chair."></textarea>
+    </label>
+    <label>Which part of this pillar you take part in and are mastering
+      <input id="cand-pillar-part" maxlength="200" required placeholder="e.g. Cybersecurity, for Security &amp; Defense">
+    </label>
+    <label>Schooling <input id="cand-schooling" maxlength="200" placeholder="Schools, degrees, training"></label>
+    <label>Background <textarea id="cand-background" maxlength="1000" rows="3" placeholder="Who you are and what you have done."></textarea></label>
+    <label>Mentorship, internship, or apprenticeship you offer
+      <textarea id="cand-mentorship" maxlength="500" rows="2" placeholder="How you will train the next generation."></textarea>
+    </label>
+    <p id="candidate-error" class="error"></p>
+    <button class="btn-primary" type="submit">Declare candidacy</button>
+  </form>
+
+  <h3>Polls</h3>
+  <p class="muted">Polls live inside groups — open a group to ask a question and vote. Every ballot is a public record: who voted how is visible to all members.</p>
+</section>
 
     <section id="tab-federation" class="tab-pane hidden">
       <h2>The Federation</h2>
