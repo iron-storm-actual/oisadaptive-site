@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="Obsidian Ledger concept mark">
+  <defs>
+    <linearGradient id="page" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1a1a22"/>
+      <stop offset="1" stop-color="#0d0d12"/>
+    </linearGradient>
+    <linearGradient id="seal" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#c04dff"/>
+      <stop offset="1" stop-color="#7700cc"/>
+    </linearGradient>
+    <linearGradient id="edge" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ff6600"/>
+      <stop offset="1" stop-color="#ffaa00"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="#0a0a0f"/>
+  <!-- open ledger book -->
+  <g>
+    <!-- left page -->
+    <path d="M512 300 C 420 250 300 240 180 260 L 180 740 C 300 720 420 730 512 780 Z" fill="url(#page)" stroke="#ff6600" stroke-width="6"/>
+    <!-- right page -->
+    <path d="M512 300 C 604 250 724 240 844 260 L 844 740 C 724 720 604 730 512 780 Z" fill="url(#page)" stroke="#ff6600" stroke-width="6"/>
+    <!-- ruled lines, left page -->
+    <g stroke="#ff6600" stroke-width="5" stroke-linecap="round" opacity="0.9">
+      <line x1="230" y1="340" x2="470" y2="320"/>
+      <line x1="230" y1="410" x2="470" y2="390"/>
+      <line x1="230" y1="480" x2="470" y2="460"/>
+      <line x1="230" y1="550" x2="470" y2="530"/>
+      <line x1="230" y1="620" x2="470" y2="600"/>
+    </g>
+    <!-- ruled lines, right page -->
+    <g stroke="#ff6600" stroke-width="5" stroke-linecap="round" opacity="0.9">
+      <line x1="554" y1="320" x2="794" y2="340"/>
+      <line x1="554" y1="390" x2="794" y2="410"/>
+      <line x1="554" y1="460" x2="794" y2="480"/>
+      <line x1="554" y1="530" x2="794" y2="550"/>
+      <line x1="554" y1="600" x2="794" y2="620"/>
+    </g>
+    <!-- center spine glow -->
+    <line x1="512" y1="300" x2="512" y2="780" stroke="#ffaa00" stroke-width="4" opacity="0.8"/>
+    <!-- green ribbon bookmark -->
+    <path d="M660 300 L 700 300 L 700 560 L 680 530 L 660 560 Z" fill="#00e63f" stroke="#00ff41" stroke-width="3"/>
+    <!-- violet seal -->
+    <circle cx="512" cy="700" r="62" fill="url(#seal)" stroke="#e0b3ff" stroke-width="4"/>
+    <circle cx="512" cy="700" r="44" fill="none" stroke="#ffffff" stroke-width="3" opacity="0.7"/>
+    <path d="M492 700 L 506 714 L 534 688" fill="none" stroke="#ffffff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <!-- silver chevron base -->
+  <path d="M280 880 L 512 940 L 744 880" fill="none" stroke="#c0c0c8" stroke-width="8" stroke-linecap="round" opacity="0.8"/>
+</svg>

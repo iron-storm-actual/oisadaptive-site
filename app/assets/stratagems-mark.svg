@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="Obsidian Stratagems concept mark">
+  <defs>
+    <linearGradient id="obsidian" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2a2a35"/>
+      <stop offset="0.5" stop-color="#12121a"/>
+      <stop offset="1" stop-color="#050508"/>
+    </linearGradient>
+    <linearGradient id="mane" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#9b00ff"/>
+      <stop offset="1" stop-color="#c04dff"/>
+    </linearGradient>
+    <linearGradient id="base" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#3a3a46"/>
+      <stop offset="1" stop-color="#14141c"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="#0a0a0f"/>
+  <!-- green plotted line -->
+  <g>
+    <polyline points="150,860 330,800 470,830 640,760 820,800" fill="none" stroke="#00ff41" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" opacity="0.9"/>
+    <circle cx="150" cy="860" r="12" fill="#00ff41"/>
+    <circle cx="330" cy="800" r="12" fill="#00ff41"/>
+    <circle cx="470" cy="830" r="12" fill="#00ff41"/>
+    <circle cx="640" cy="760" r="12" fill="#00ff41"/>
+    <circle cx="820" cy="800" r="16" fill="#00ff41" stroke="#0a0a0f" stroke-width="4"/>
+  </g>
+  <!-- faceted chess knight -->
+  <g>
+    <!-- base -->
+    <path d="M300 700 L 724 700 L 760 800 L 264 800 Z" fill="url(#base)" stroke="#55555f" stroke-width="4"/>
+    <path d="M330 700 L 694 700 L 700 660 L 324 660 Z" fill="#1c1c26" stroke="#55555f" stroke-width="3"/>
+    <!-- neck / body facets -->
+    <polygon points="380,660 470,420 560,380 640,430 620,660" fill="url(#obsidian)" stroke="#3f3f4d" stroke-width="4"/>
+    <polygon points="470,420 560,380 640,430 600,470 520,480" fill="#23232e" stroke="#3f3f4d" stroke-width="3"/>
+    <!-- head facets -->
+    <polygon points="560,380 660,300 780,260 830,300 800,360 700,420 640,430" fill="url(#obsidian)" stroke="#4a4a58" stroke-width="4"/>
+    <polygon points="660,300 780,260 830,300 790,330 700,340" fill="#2c2c38" stroke="#4a4a58" stroke-width="3"/>
+    <!-- muzzle -->
+    <polygon points="780,260 830,300 800,360 740,350 730,300" fill="#1a1a24" stroke="#4a4a58" stroke-width="3"/>
+    <!-- ear -->
+    <polygon points="600,330 580,230 650,290" fill="#23232e" stroke="#4a4a58" stroke-width="3"/>
+    <!-- violet neon mane -->
+    <polygon points="560,380 520,300 470,220 500,330 440,280 480,400 420,360 470,480 520,470" fill="url(#mane)" opacity="0.95"/>
+    <polygon points="470,220 440,140 480,210" fill="#c04dff" opacity="0.9"/>
+    <!-- orange eye -->
+    <circle cx="712" cy="318" r="20" fill="#ff6600"/>
+    <circle cx="712" cy="318" r="34" fill="none" stroke="#ff6600" stroke-width="4" opacity="0.6"/>
+    <!-- jaw line accent -->
+    <polyline points="640,430 700,420 760,380" fill="none" stroke="#ff6600" stroke-width="5" stroke-linecap="round" opacity="0.8"/>
+  </g>
+</svg>
