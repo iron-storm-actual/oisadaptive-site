@@ -101,7 +101,7 @@ const PILLARS: PillarSeed[] = [
   [9, 'communications-information', 'Communications & Information', ['Internet', 'Telecom', 'Media', 'Broadcasting', 'Information Systems'], 'The wires, airwaves, and platforms the federation speaks through — including this network.'],
   [10, 'technology-ai', 'Technology & AI', ['Software', 'Data Infrastructure', 'Automation', 'AI Systems'], 'Software, data, and sovereign AI — the systems the rest of the federation runs on.'],
   [11, 'legal-justice', 'Legal & Justice', ['Courts', 'Contracts', 'Compliance', 'Civil Rights', 'Arbitration'], "The lawyers and advocates who write the federation's contracts and defend its people's rights."],
-  [12, 'finance-training', 'Finance & Training', ['Banking', 'Insurance', 'Investment', 'Lending', 'Venture Funding'], 'Banking, lending, and capital that circulate inside the federation instead of draining out of it.'],
+  [12, 'finance-training', 'Finance', ['Banking', 'Insurance', 'Investment', 'Lending', 'Venture Funding'], 'Banking, lending, and capital that circulate inside the federation instead of draining out of it.'],
   [13, 'education-training', 'Education & Training', ['Schools', 'Universities', 'Apprenticeships', 'Workforce Development'], 'Schools and apprenticeships that train the next generation to run every other pillar.'],
   [14, 'culture-media-identity', 'Culture, Media & Identity', ['History', 'Arts', 'Shared Narratives', 'Community', 'Institutions'], 'Our history, our arts, our story told by us — the culture that holds the federation together.'],
   [15, 'external-affairs-diplomacy', 'External Affairs & Diplomacy', ['Trade', 'Partnerships', 'Government Relations', 'International Relationships'], 'Trade and partnerships with the outside world — negotiated from strength, on our terms.'],
@@ -120,6 +120,9 @@ function ensureInit(db: D1Database): Promise<void> {
       const stmts: D1PreparedStatement[] = PILLARS.map(([n, slug, name, focus, blurb]) =>
         db.prepare('INSERT OR IGNORE INTO pillars (number, slug, name, blurb, focus_json) VALUES (?, ?, ?, ?, ?)').bind(n, slug, name, blurb, JSON.stringify(focus)));
       await db.batch(stmts);
+      // Pillar 12 was seeded as "Finance & Training"; the Framework names it
+      // "Finance" (pillar 13 is the training pillar). Rename any existing row.
+      await db.prepare(`UPDATE pillars SET name = 'Finance' WHERE number = 12 AND name = 'Finance & Training'`).run();
     })().catch((e: unknown) => {
       // A failed init must not stay cached — let the next request retry.
       initPromise = null;

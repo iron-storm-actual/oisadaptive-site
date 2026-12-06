@@ -15,37 +15,32 @@
     </linearGradient>
   </defs>
   <rect width="1024" height="1024" fill="#0a0a0f"/>
-  <!-- green plotted line -->
+  <!-- green plotted line (strategy baseline, visible below the plinth) -->
   <g>
-    <polyline points="150,860 330,800 470,830 640,760 820,800" fill="none" stroke="#00ff41" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" opacity="0.9"/>
-    <circle cx="150" cy="860" r="12" fill="#00ff41"/>
-    <circle cx="330" cy="800" r="12" fill="#00ff41"/>
-    <circle cx="470" cy="830" r="12" fill="#00ff41"/>
-    <circle cx="640" cy="760" r="12" fill="#00ff41"/>
-    <circle cx="820" cy="800" r="16" fill="#00ff41" stroke="#0a0a0f" stroke-width="4"/>
+    <polyline points="150,930 330,900 470,915 640,885 820,905" fill="none" stroke="#00ff41" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" opacity="0.9"/>
+    <circle cx="150" cy="930" r="12" fill="#00ff41"/>
+    <circle cx="330" cy="900" r="12" fill="#00ff41"/>
+    <circle cx="470" cy="915" r="12" fill="#00ff41"/>
+    <circle cx="640" cy="885" r="12" fill="#00ff41"/>
+    <circle cx="820" cy="905" r="16" fill="#00ff41" stroke="#0a0a0f" stroke-width="4"/>
   </g>
-  <!-- faceted chess knight -->
+  <!-- chess knight: horse head on a plinth -->
   <g>
-    <!-- base -->
-    <path d="M300 700 L 724 700 L 760 800 L 264 800 Z" fill="url(#base)" stroke="#55555f" stroke-width="4"/>
-    <path d="M330 700 L 694 700 L 700 660 L 324 660 Z" fill="#1c1c26" stroke="#55555f" stroke-width="3"/>
-    <!-- neck / body facets -->
-    <polygon points="380,660 470,420 560,380 640,430 620,660" fill="url(#obsidian)" stroke="#3f3f4d" stroke-width="4"/>
-    <polygon points="470,420 560,380 640,430 600,470 520,480" fill="#23232e" stroke="#3f3f4d" stroke-width="3"/>
-    <!-- head facets -->
-    <polygon points="560,380 660,300 780,260 830,300 800,360 700,420 640,430" fill="url(#obsidian)" stroke="#4a4a58" stroke-width="4"/>
-    <polygon points="660,300 780,260 830,300 790,330 700,340" fill="#2c2c38" stroke="#4a4a58" stroke-width="3"/>
-    <!-- muzzle -->
-    <polygon points="780,260 830,300 800,360 740,350 730,300" fill="#1a1a24" stroke="#4a4a58" stroke-width="3"/>
-    <!-- ear -->
-    <polygon points="600,330 580,230 650,290" fill="#23232e" stroke="#4a4a58" stroke-width="3"/>
-    <!-- violet neon mane -->
-    <polygon points="560,380 520,300 470,220 500,330 440,280 480,400 420,360 470,480 520,470" fill="url(#mane)" opacity="0.95"/>
-    <polygon points="470,220 440,140 480,210" fill="#c04dff" opacity="0.9"/>
-    <!-- orange eye -->
-    <circle cx="712" cy="318" r="20" fill="#ff6600"/>
-    <circle cx="712" cy="318" r="34" fill="none" stroke="#ff6600" stroke-width="4" opacity="0.6"/>
-    <!-- jaw line accent -->
-    <polyline points="640,430 700,420 760,380" fill="none" stroke="#ff6600" stroke-width="5" stroke-linecap="round" opacity="0.8"/>
+    <!-- plinth -->
+    <path d="M280 860 L 744 860 L 716 780 L 308 780 Z" fill="url(#base)" stroke="#55555f" stroke-width="4"/>
+    <path d="M312 780 L 712 780 L 700 740 L 324 740 Z" fill="#1c1c26" stroke="#55555f" stroke-width="3"/>
+    <!-- horse silhouette: arched neck + long face + rounded muzzle -->
+    <path d="M400 740 C 380 600 400 470 470 370 C 490 345 520 330 550 325 C 600 315 660 310 710 325 C 760 338 800 360 812 395 C 820 425 805 448 778 455 C 745 462 715 472 690 480 C 665 488 650 510 648 545 C 645 610 635 680 625 740 Z" fill="url(#obsidian)" stroke="#3f3f4d" stroke-width="4"/>
+    <!-- mane: smooth flowing hair along the crest (not spikes) -->
+    <path d="M550 325 C 510 350 470 400 450 470 C 435 530 432 610 445 680 C 450 710 458 730 470 740 L 400 740 C 380 600 400 470 470 370 C 490 345 520 330 550 325 Z" fill="url(#mane)" opacity="0.95"/>
+    <!-- ears: two tall pointed ears -->
+    <path d="M520 330 L 500 240 L 560 300 Z" fill="#23232e" stroke="#4a4a58" stroke-width="3"/>
+    <path d="M570 320 L 570 230 L 620 295 Z" fill="#23232e" stroke="#4a4a58" stroke-width="3"/>
+    <!-- eye: small almond, not a big round reptile eye -->
+    <ellipse cx="680" cy="360" rx="16" ry="10" transform="rotate(-15 680 360)" fill="#ff6600"/>
+    <!-- nostril -->
+    <ellipse cx="785" cy="410" rx="10" ry="14" transform="rotate(20 785 410)" fill="#0a0a0f"/>
+    <!-- mouth line -->
+    <path d="M760 445 Q 740 455 715 455" fill="none" stroke="#ff6600" stroke-width="4" stroke-linecap="round" opacity="0.7"/>
   </g>
 </svg>

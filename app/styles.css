@@ -112,3 +112,10 @@ dialog::backdrop { background: rgba(0,0,0,.7); }
   .gate-overlay h1 { font-size: 2.2em; }
   .video-slide { height: 78vh; }
 }
+
+/* Under-construction notice (site-wide banner) */
+.construction-notice { background: #f5b301; color: #111; text-align: center; font-weight: 700; padding: .7em 1em; font-size: .95em; position: relative; z-index: 20; }
+.construction-notice a { color: #111; }
+
+/* Live member count on the join gate */
+.member-count { color: var(--green); font-weight: 700; margin: .8em 0 0; }

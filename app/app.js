@@ -1,6 +1,6 @@
 // Obsidian Social Network — client (vanilla JS, no build step).
 // Auth is handle-only: the claimed handle lives in localStorage and is sent
-// as X-Profile-Handle. No passwords, no phone, no face scan.
+// as X-Profile-Handle. No passwords — the handle is the identity.
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const LS_HANDLE = 'obsidian_handle';
@@ -44,6 +44,18 @@ async function loadPillars() {
   $('#edit-pillar').innerHTML = opts;
 }
 
+async function loadMemberCount() {
+  const el = $('#member-count');
+  if (!el) return;
+  try {
+    const s = await api('/api/stats');
+    const n = s.members || 0;
+    el.textContent = n > 0
+      ? `${n} member${n === 1 ? '' : 's'} already here`
+      : 'Be the first to claim a handle — the network is just opening.';
+  } catch { el.textContent = ''; }
+}
+
 function showGate() {
   $('#join-gate').classList.remove('hidden');
   $('#app').classList.add('hidden');
@@ -75,6 +87,7 @@ $('#join-form').addEventListener('submit', async (e) => {
     me = p.handle;
     localStorage.setItem(LS_HANDLE, me);
     rememberHandle(me);
+    loadMemberCount();
     showApp();
   } catch (ex) { err.textContent = ex.message; }
 });
@@ -419,6 +432,7 @@ $('#edit-save').addEventListener('click', async (e) => {
 // ------------------------------------------------------------ boot
 (async () => {
   await loadPillars();
+  loadMemberCount();
   if (me) {
     // Verify the stored handle still exists (fresh DB = re-join).
     try { await api(`/api/profiles/${me}`); showApp(); }
