@@ -1,6 +1,6 @@
 // Obsidian Social Network — client (vanilla JS, no build step).
 // Auth is handle-only: the claimed handle lives in localStorage and is sent
-// as X-Profile-Handle. No passwords, no phone, no face scan.
+// as X-Profile-Handle. No passwords — the handle is the identity.
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const LS_HANDLE = 'obsidian_handle';
