@@ -119,3 +119,29 @@ dialog::backdrop { background: rgba(0,0,0,.7); }
 
 /* Live member count on the join gate */
 .member-count { color: var(--green); font-weight: 700; margin: .8em 0 0; }
+
+/* Council Chamber (Phase 2, Milestone 1) — Hollywood Squares 3x3 grid */
+.chamber-join { margin-bottom: 1em; }
+.chamber-join select { flex: 1; min-width: 220px; }
+.chamber-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: .6em; }
+.chamber-tile { position: relative; aspect-ratio: 4 / 3; background: #000; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+.chamber-tile.centre { border-color: var(--orange); box-shadow: 0 0 0 1px var(--orange); }
+.chamber-tile.speaking { border-color: var(--green); }
+.chamber-tile .tile-video { width: 100%; height: 100%; object-fit: cover; }
+.chamber-tile .tile-avatar { font-size: 2.2em; font-weight: 800; color: var(--muted); width: 84px; height: 84px; border-radius: 50%; background: var(--surface2); display: flex; align-items: center; justify-content: center; }
+.chamber-tile .tile-meta { position: absolute; left: 0; right: 0; bottom: 0; padding: 1.6em .5em .4em; background: linear-gradient(transparent, rgba(0,0,0,.85)); display: flex; gap: .35em; align-items: baseline; flex-wrap: wrap; font-size: .85em; }
+.chamber-tile .tile-meta .handle { color: var(--orange); font-weight: 700; }
+.chamber-tile .chip { font-size: .75em; }
+.role-chair { border-color: var(--orange) !important; color: var(--orange) !important; }
+.role-speaker { border-color: var(--green) !important; color: var(--green) !important; }
+.floor-badge { border-color: var(--orange) !important; color: #fff !important; background: var(--orange); }
+.hand-badge { border-color: var(--violet) !important; color: #fff !important; background: var(--violet); }
+.chamber-pager { display: flex; gap: .8em; align-items: center; justify-content: center; margin: .8em 0 1.2em; }
+#chair-panel { margin-bottom: 1.2em; border-color: var(--orange); }
+#chair-panel .chair-controls { display: flex; gap: .4em; flex-wrap: wrap; }
+#chamber-people .chair-controls { display: flex; gap: .4em; flex-wrap: wrap; }
+#chamber-people .btn-ghost { padding: .35em .6em; font-size: .85em; }
+#chamber-questions { margin-bottom: .6em; }
+@media (max-width: 640px) {
+  .chamber-grid { grid-template-columns: repeat(2, 1fr); }
+}
