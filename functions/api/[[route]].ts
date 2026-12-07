@@ -16,10 +16,17 @@
 // Auth is handle-only by design: the client sends the claimed handle in
 // X-Profile-Handle. There are no passwords, no phone numbers, no face scans.
 import type { D1Database, D1PreparedStatement, EventContext, R2Bucket } from '@cloudflare/workers-types';
+import { AccessToken, RoomServiceClient, TrackType } from 'livekit-server-sdk';
 
 export interface Env {
   DB?: D1Database;
   MEDIA?: R2Bucket;
+  // Council Chamber (LiveKit). Set as Pages secrets / env vars — NEVER in the repo.
+  // LIVEKIT_URL is the server URL (wss://<project>.livekit.cloud once the Cloud
+  // project exists; ws://localhost:7880 against a local livekit-server --dev).
+  LIVEKIT_URL?: string;
+  LIVEKIT_API_KEY?: string;
+  LIVEKIT_API_SECRET?: string;
 }
 
 const HANDLE_RE = /^[a-z0-9_]{3,30}$/;
@@ -81,6 +88,28 @@ const SCHEMA_STATEMENTS: string[] = [
     pillar_slug TEXT NOT NULL,
     handle TEXT NOT NULL,
     PRIMARY KEY (pillar_slug, handle)
+  )`,
+  // Council Chamber (Phase 2, Milestone 1). One room: 'council-chamber'.
+  // Roles are explicit and stored — the first member to claim the empty chair
+  // seats it; the chair then grants panelist / speaker (floor) roles.
+  // Audience is the default: no stored row means audience.
+  `CREATE TABLE IF NOT EXISTS chamber_roles (
+    room TEXT NOT NULL,
+    handle TEXT NOT NULL,
+    role TEXT NOT NULL CHECK (role IN ('chair','speaker','panelist','audience')),
+    granted_by TEXT,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (room, handle)
+  )`,
+  // Written questions from the audience to the council (Milestone 1: stored
+  // and listed; answering them on the floor is the chair's job, Milestone 2
+  // may surface them on the broadcast).
+  `CREATE TABLE IF NOT EXISTS chamber_questions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    room TEXT NOT NULL,
+    author_handle TEXT NOT NULL,
+    body TEXT NOT NULL,
+    created_at TEXT NOT NULL
   )`,
   'CREATE INDEX IF NOT EXISTS idx_posts_created ON posts(created_at DESC)',
   'CREATE INDEX IF NOT EXISTS idx_posts_author ON posts(author_handle)',
@@ -424,6 +453,59 @@ async function readJson(req: Request): Promise<Record<string, unknown>> {
   catch { throw new Error('invalid JSON'); }
 }
 
+// ---------------------------------------------------------------- chamber (Phase 2, Milestone 1)
+// One chamber to start: room name 'council-chamber'. The Diaspora Council
+// (TENTATIVE name) convenes the 16 pillar secretariats there; the room is
+// the Hollywood Squares grid — 3x3, centre square = whoever holds the floor.
+const CHAMBER_ROOM = 'council-chamber';
+const CHAMBER_ROLES = new Set(['chair', 'speaker', 'panelist', 'audience']);
+type ChamberRole = 'chair' | 'speaker' | 'panelist' | 'audience';
+// LiveKit video grants per role. Audience MUST have canPublish: false set
+// explicitly — omitting it still allows publishing.
+const ROLE_GRANTS: Record<ChamberRole, { canPublish: boolean; canPublishData: boolean }> = {
+  chair: { canPublish: true, canPublishData: true },
+  speaker: { canPublish: true, canPublishData: true },
+  panelist: { canPublish: true, canPublishData: true },
+  audience: { canPublish: false, canPublishData: false },
+};
+// Opaque, deterministic LiveKit identity for a handle in the chamber:
+// SHA-256(handle:room) hex. No PII in the token; the same handle rejoining
+// keeps the same identity, so the room sees one participant, not a new one.
+async function chamberIdentity(handle: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${handle}:${CHAMBER_ROOM}`));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+async function chamberChair(db: D1Database): Promise<string | null> {
+  const row = await q<{ handle: string }>(db, "SELECT handle FROM chamber_roles WHERE room = ? AND role = 'chair'", CHAMBER_ROOM);
+  return row?.handle ?? null;
+}
+async function chamberRoles(db: D1Database) {
+  const rows = await qAll<{ handle: string; display_name: string; role: string }>(db, `
+    SELECT r.handle, p.display_name, r.role FROM chamber_roles r
+    JOIN profiles p ON p.handle = r.handle WHERE r.room = ? ORDER BY r.role, p.display_name`, CHAMBER_ROOM);
+  return rows.map((r) => ({ handle: r.handle, display_name: r.display_name, role: r.role }));
+}
+// Role resolution — explicit and simple by design:
+// - the seated chair stays chair;
+// - if the chair is empty and the requester asks for it, they claim it
+//   (first member in is the chair; the chair is seated, never invented);
+// - a stored panelist/speaker role (granted by the chair) is honoured;
+// - anything else joins as audience. Asking for 'speaker' or 'panelist'
+//   without a chair grant does NOT promote you — the chair grants those.
+async function resolveChamberRole(db: D1Database, handle: string, requested?: string): Promise<ChamberRole> {
+  const stored = await q<{ role: string }>(db, 'SELECT role FROM chamber_roles WHERE room = ? AND handle = ?', CHAMBER_ROOM, handle);
+  if (stored?.role === 'chair') return 'chair';
+  if (!stored && requested === 'chair' && !(await chamberChair(db))) {
+    await run(db, "INSERT INTO chamber_roles (room, handle, role, granted_by, updated_at) VALUES (?, ?, 'chair', ?, ?)", CHAMBER_ROOM, handle, handle, now());
+    return 'chair';
+  }
+  if (stored && CHAMBER_ROLES.has(stored.role)) return stored.role as ChamberRole;
+  return 'audience';
+}
+function livekitHttpUrl(wsUrl: string): string {
+  return wsUrl.replace(/^ws/, 'http');
+}
+
 // ---------------------------------------------------------------- handler
 export async function onRequest(context: EventContext<Env, string, Record<string, unknown>>): Promise<Response> {
   const { request, env, params } = context;
@@ -648,6 +730,113 @@ export async function onRequest(context: EventContext<Env, string, Record<string
       if (!row) return err(404, 'pillar not found');
       const members = await qAll<ProfileRow>(db, 'SELECT handle, display_name, bio, profession, pillar, created_at FROM profiles WHERE pillar = ? ORDER BY created_at DESC', row.slug);
       return json(200, { ...(await pillarJson(db, row)), members: await enrichProfiles(db, members) });
+    }
+
+    // ------------------------------------------------ chamber (Phase 2, Milestone 1)
+    if (path === '/chamber/token' && method === 'POST') {
+      const me = await authHandle(db, request);
+      if (!me) return err(401, 'missing or unknown X-Profile-Handle');
+      if (!env.LIVEKIT_URL || !env.LIVEKIT_API_KEY || !env.LIVEKIT_API_SECRET) {
+        return err(503, 'livekit not configured');
+      }
+      const body = await readJson(request);
+      const room = asStr(body.room ?? CHAMBER_ROOM).trim();
+      if (room !== CHAMBER_ROOM) return err(400, 'unknown chamber room');
+      const requested = asStr(body.role ?? '').trim();
+      if (requested && !CHAMBER_ROLES.has(requested)) return err(400, 'role must be chair, speaker, panelist, or audience');
+      const role = await resolveChamberRole(db, me, requested || undefined);
+      const profile = await q<{ display_name: string }>(db, 'SELECT display_name FROM profiles WHERE handle = ?', me);
+      const identity = await chamberIdentity(me);
+      const at = new AccessToken(env.LIVEKIT_API_KEY, env.LIVEKIT_API_SECRET, {
+        identity, name: profile?.display_name ?? me, metadata: me, ttl: '6h',
+      });
+      at.addGrant({ room: CHAMBER_ROOM, roomJoin: true, ...ROLE_GRANTS[role] });
+      const token = await at.toJwt();
+      return json(200, { token, url: env.LIVEKIT_URL, room: CHAMBER_ROOM, role, identity });
+    }
+
+    if (path === '/chamber/state' && method === 'GET') {
+      // Public read: the council's seating is a public record.
+      const questions = await qAll<{ id: number; author_handle: string; body: string; created_at: string }>(db,
+        'SELECT id, author_handle, body, created_at FROM chamber_questions WHERE room = ? ORDER BY created_at ASC, id ASC LIMIT 100', CHAMBER_ROOM);
+      return json(200, { room: CHAMBER_ROOM, chair: await chamberChair(db), roles: await chamberRoles(db), questions });
+    }
+
+    if (path === '/chamber/role' && method === 'POST') {
+      const me = await authHandle(db, request);
+      if (!me) return err(401, 'missing or unknown X-Profile-Handle');
+      if ((await chamberChair(db)) !== me) return err(403, 'only the chair assigns chamber roles');
+      const body = await readJson(request);
+      const handle = asStr(body.handle).trim().toLowerCase();
+      const role = asStr(body.role).trim();
+      // The chair grants panelist / audience here. 'speaker' is the floor and
+      // is granted only via /chamber/floor (one floor-holder at a time);
+      // the chair itself is seated by claiming the empty chair, not reassigned here.
+      if (role !== 'panelist' && role !== 'audience') return err(400, "role must be 'panelist' or 'audience' (use /chamber/floor to grant the floor)");
+      if (!(await profileExists(db, handle))) return err(404, 'that handle is not a member');
+      if (handle === me) return err(400, 'the chair keeps the chair — use /chamber/floor to pass the floor, not your seat');
+      await run(db, `INSERT INTO chamber_roles (room, handle, role, granted_by, updated_at) VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(room, handle) DO UPDATE SET role = excluded.role, granted_by = excluded.granted_by, updated_at = excluded.updated_at`,
+        CHAMBER_ROOM, handle, role, me, now());
+      return json(200, { room: CHAMBER_ROOM, chair: me, roles: await chamberRoles(db) });
+    }
+
+    if (path === '/chamber/floor' && method === 'POST') {
+      const me = await authHandle(db, request);
+      if (!me) return err(401, 'missing or unknown X-Profile-Handle');
+      if ((await chamberChair(db)) !== me) return err(403, 'only the chair controls the floor');
+      const body = await readJson(request);
+      const handle = asStr(body.handle ?? '').trim().toLowerCase();
+      // Any current speaker returns to panelist first — one floor-holder.
+      await run(db, "UPDATE chamber_roles SET role = 'panelist', updated_at = ? WHERE room = ? AND role = 'speaker'", now(), CHAMBER_ROOM);
+      if (!handle) return json(200, { room: CHAMBER_ROOM, floor: null, roles: await chamberRoles(db) });
+      if (!(await profileExists(db, handle))) return err(404, 'that handle is not a member');
+      if (handle === me) return err(400, 'the chair already holds the floor — grant it to a panelist, or clear it');
+      await run(db, `INSERT INTO chamber_roles (room, handle, role, granted_by, updated_at) VALUES (?, ?, 'speaker', ?, ?)
+        ON CONFLICT(room, handle) DO UPDATE SET role = 'speaker', granted_by = excluded.granted_by, updated_at = excluded.updated_at`,
+        CHAMBER_ROOM, handle, me, now());
+      return json(200, { room: CHAMBER_ROOM, floor: handle, roles: await chamberRoles(db) });
+    }
+
+    if (path === '/chamber/mute' && method === 'POST') {
+      const me = await authHandle(db, request);
+      if (!me) return err(401, 'missing or unknown X-Profile-Handle');
+      if ((await chamberChair(db)) !== me) return err(403, 'only the chair can mute others');
+      if (!env.LIVEKIT_URL || !env.LIVEKIT_API_KEY || !env.LIVEKIT_API_SECRET) {
+        return err(503, 'livekit not configured');
+      }
+      const body = await readJson(request);
+      const handle = asStr(body.handle).trim().toLowerCase();
+      if (!(await profileExists(db, handle))) return err(404, 'that handle is not a member');
+      if (handle === me) return err(400, 'mute your own mic in the room controls');
+      const identity = await chamberIdentity(handle);
+      const svc = new RoomServiceClient(livekitHttpUrl(env.LIVEKIT_URL), env.LIVEKIT_API_KEY, env.LIVEKIT_API_SECRET);
+      const participants = await svc.listParticipants(CHAMBER_ROOM);
+      const target = participants.find((p) => p.identity === identity);
+      if (!target) return err(404, 'that member is not in the chamber right now');
+      const audioTracks = (target.tracks ?? []).filter((t) => t.type === TrackType.AUDIO);
+      const muted: string[] = [];
+      for (const t of audioTracks) {
+        await svc.mutePublishedTrack(CHAMBER_ROOM, identity, t.sid, true);
+        muted.push(t.sid);
+      }
+      return json(200, { room: CHAMBER_ROOM, handle, muted, note: muted.length ? undefined : 'member is in the room but has no published audio track' });
+    }
+
+    if (path === '/chamber/questions' && method === 'GET') {
+      const questions = await qAll<{ id: number; author_handle: string; body: string; created_at: string }>(db,
+        'SELECT id, author_handle, body, created_at FROM chamber_questions WHERE room = ? ORDER BY created_at ASC, id ASC LIMIT 100', CHAMBER_ROOM);
+      return json(200, { room: CHAMBER_ROOM, questions });
+    }
+
+    if (path === '/chamber/questions' && method === 'POST') {
+      const me = await authHandle(db, request);
+      if (!me) return err(401, 'missing or unknown X-Profile-Handle');
+      const body = await readJson(request);
+      const text = asStr(body.body).trim();
+      if (!text || text.length > 280) return err(400, 'question required, max 280 chars');
+      const info = await run(db, 'INSERT INTO chamber_questions (room, author_handle, body, created_at) VALUES (?, ?, ?, ?)', CHAMBER_ROOM, me, text, now());
+      return json(201, { id: info.lastRowId, room: CHAMBER_ROOM, author_handle: me, body: text, created_at: now() });
     }
 
     const seatMatch = /^\/pillars\/([^/]+)\/secretariat$/.exec(path);

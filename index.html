@@ -48,6 +48,7 @@
       <button data-tab="votes" class="tab">Votes</button>
       <button data-tab="federation" class="tab">Federation</button>
       <button data-tab="people" class="tab">People</button>
+      <button data-tab="chamber" class="tab">Chamber</button>
     </nav>
     <div class="me">
       <select id="profile-switcher" title="Switch handle on this device"></select>
@@ -229,6 +230,49 @@
       <input id="people-search" type="search" placeholder="Search by name, handle, field, or pillar…" autocomplete="off">
       <div id="people-list" class="people-list"></div>
     </section>
+
+    <section id="tab-chamber" class="tab-pane hidden">
+      <h2>The Council Chamber</h2>
+      <p class="muted">The Diaspora Council convenes the 16 pillar secretariats here — a 3×3 grid, centre square holding the floor. One chamber to start. Sessions are not recorded yet — recording and public broadcast come next (Milestone 2).</p>
+      <div class="chamber-join card">
+        <div class="comment-row">
+          <select id="chamber-role" title="Role to join as">
+            <option value="audience">Join as audience (watch, raise a hand, ask)</option>
+            <option value="panelist">Join as panelist (speak when recognised)</option>
+            <option value="chair">Claim the chair (if the seat is empty)</option>
+          </select>
+          <button id="chamber-join" class="btn-primary">Join the chamber</button>
+          <button id="chamber-leave" class="btn-ghost hidden">Leave</button>
+        </div>
+        <div class="composer-row">
+          <button id="chamber-mic" class="btn-ghost hidden">🎙️ Mic off</button>
+          <button id="chamber-cam" class="btn-ghost hidden">📷 Camera off</button>
+          <button id="chamber-hand" class="btn-ghost hidden">✋ Raise hand</button>
+        </div>
+        <p id="chamber-status" class="muted"></p>
+      </div>
+      <div id="chamber-grid" class="chamber-grid"></div>
+      <div class="chamber-pager">
+        <button id="chamber-prev" class="btn-ghost">← Prev</button>
+        <span id="chamber-page-label" class="muted"></span>
+        <button id="chamber-next" class="btn-ghost">Next →</button>
+      </div>
+      <div id="chair-panel" class="card hidden">
+        <h3>Chair controls</h3>
+        <p class="muted"><span id="chamber-floor-label">Floor: the chair</span> — grant the floor to a panelist from the list below, or take it back.</p>
+        <button id="chamber-clear-floor" class="btn-ghost">Take the floor back</button>
+      </div>
+      <h3>In the room</h3>
+      <div id="chamber-people" class="people-list"></div>
+      <h3>Written questions</h3>
+      <p class="muted">Audience questions for the council — asked in writing, answered from the floor.</p>
+      <div id="chamber-questions" class="comments"></div>
+      <div class="comment-row">
+        <input id="chamber-question" maxlength="280" placeholder="Ask the council a question…" autocomplete="off">
+        <button id="chamber-ask" class="btn-primary">Ask</button>
+      </div>
+      <p class="muted">Staying in the room while you browse other tabs — audio keeps going until you Leave.</p>
+    </section>
   </main>
 
   <dialog id="edit-dialog">
@@ -247,5 +291,6 @@
   </dialog>
 </div>
 <script src="/app/app.js"></script>
+<script type="module" src="/app/chamber.js"></script>
 </body>
 </html>
