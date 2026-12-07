@@ -117,9 +117,6 @@ dialog::backdrop { background: rgba(0,0,0,.7); }
 .construction-notice { background: #f5b301; color: #111; text-align: center; font-weight: 700; padding: .7em 1em; font-size: .95em; position: relative; z-index: 20; }
 .construction-notice a { color: #111; }
 
-/* Live member count on the join gate */
-.member-count { color: var(--green); font-weight: 700; margin: .8em 0 0; }
-
 /* Council Chamber (Phase 2, Milestone 1) — Hollywood Squares 3x3 grid */
 .chamber-join { margin-bottom: 1em; }
 .chamber-join select { flex: 1; min-width: 220px; }
@@ -145,3 +142,63 @@ dialog::backdrop { background: rgba(0,0,0,.7); }
 @media (max-width: 640px) {
   .chamber-grid { grid-template-columns: repeat(2, 1fr); }
 }
+
+/* Live member count on the join gate */
+.member-count { color: var(--green); font-weight: 700; margin: .8em 0 0; }
+
+/* Events / scheduled sessions — extra CSS for the Obsidian Social Network, Phase 1 MVP. */
+/* Append to app/styles.css. Everything else reuses existing classes */
+/* (.card, .chip, .btn-ghost, .btn-primary, .muted, .empty, .error, .post-head, */
+/* .post-body, .feed-list, .scope-toggle, .composer, .pillar-detail). */
+/* .btn-ghost.active (already in styles.css) marks the member's current RSVP. */
+
+/* LIVE NOW badge — red is a semantic signal colour, like .error's #ff5555. */
+.live-badge { background: #e5484d; color: #fff; font-size: .75em; font-weight: 800; letter-spacing: .08em; padding: .25em .6em; border-radius: 999px; white-space: nowrap; }
+
+/* "Live now" banner slot at the top of the Feed tab. */
+.live-banner { display: flex; align-items: center; gap: .7em; flex-wrap: wrap; background: var(--surface); border: 1px solid #e5484d; border-radius: 12px; padding: .8em 1em; margin-bottom: 1em; }
+.live-banner .btn-primary { margin-left: auto; }
+
+/* Session cards are clickable (open the detail view), like pillar cards. */
+.event-card { cursor: pointer; }
+.event-card:hover { border-color: var(--orange); }
+
+/* Agenda keeps the creator's line breaks. */
+.event-agenda { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* RSVP buttons + creator status buttons. */
+.rsvp-row { display: flex; gap: .5em; flex-wrap: wrap; margin: .8em 0; }
+
+/* Create form: two-column rows (date/time, group/pillar) on wide screens. */
+.event-form .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: .6em; }
+@media (max-width: 640px) {
+  .event-form .form-row { grid-template-columns: 1fr; }
+  .live-banner .btn-primary { margin-left: 0; }
+}
+
+/* Votes — extra CSS (Milestone 1, Dec 6, 2026).
+   Append to app/styles.css. Everything else reuses existing classes
+   (.card, .chip, .btn-ghost, .btn-primary, .muted, .empty, .error). */
+
+/* Advisory note: stands out, but does not look like an error. */
+.advisory-note { border: 1px solid var(--orange); border-radius: 10px; padding: .8em 1em; margin: 1em 0; background: var(--surface); }
+
+/* Seat-vote candidate cards. */
+.candidate-list { display: grid; gap: 1em; margin: 1em 0; }
+.candidate-card h4 { margin: 0 0 .3em; }
+.candidate-card p { margin: .4em 0; }
+.vote-row { display: flex; gap: .8em; align-items: center; margin-top: .8em; flex-wrap: wrap; }
+.vote-count { font-weight: 800; color: var(--green); }
+.vote-btn.voted { background: transparent; border: 1px solid var(--green); color: var(--green); }
+
+/* Polls (rendered inside group context by renderGroupPolls). */
+.poll-card { margin: 1em 0; }
+.poll-card h4 { margin: 0 0 .3em; }
+.poll-options { display: grid; gap: .5em; margin: .8em 0; }
+.poll-vote-btn { text-align: left; }
+.poll-vote-btn:disabled { opacity: .55; cursor: default; }
+.poll-vote-btn.my-ballot { border-color: var(--orange); color: var(--orange); }
+.ballot-list { font-size: .92em; margin-top: .6em; }
+.ballot-list summary { cursor: pointer; color: var(--muted); }
+.ballot-list .handle { color: var(--green); font-weight: 600; }
+.poll-create-form { display: grid; gap: .2em; margin: 1em 0; }

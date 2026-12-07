@@ -115,6 +115,107 @@ const SCHEMA_STATEMENTS: string[] = [
   'CREATE INDEX IF NOT EXISTS idx_posts_author ON posts(author_handle)',
   'CREATE INDEX IF NOT EXISTS idx_comments_post ON comments(post_id)',
   'CREATE INDEX IF NOT EXISTS idx_follows_follower ON follows(follower)',
+  // --- Milestone 1: Groups (16 pillar groups seeded EMPTY) ---
+  `CREATE TABLE IF NOT EXISTS groups (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  slug TEXT UNIQUE NOT NULL,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+    kind TEXT NOT NULL CHECK (kind IN ('pillar','cohort','topic')),
+  pillar_slug TEXT,
+  visibility TEXT NOT NULL CHECK (visibility IN ('public','private')) DEFAULT 'public',
+    created_by TEXT,
+  created_at TEXT NOT NULL
+)`,
+  `CREATE TABLE IF NOT EXISTS group_members (
+  group_id INTEGER NOT NULL,
+  handle TEXT NOT NULL,
+  role TEXT NOT NULL CHECK (role IN ('member','admin')) DEFAULT 'member',
+    joined_at TEXT NOT NULL,
+  PRIMARY KEY (group_id, handle)
+)`,
+  `CREATE TABLE IF NOT EXISTS group_posts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  group_id INTEGER NOT NULL,
+  author_handle TEXT NOT NULL,
+  body TEXT NOT NULL,
+  created_at TEXT NOT NULL
+)`,
+  'CREATE INDEX IF NOT EXISTS idx_group_members_handle ON group_members(handle)',
+  'CREATE INDEX IF NOT EXISTS idx_group_members_group ON group_members(group_id)',
+  'CREATE INDEX IF NOT EXISTS idx_group_posts_group ON group_posts(group_id, created_at DESC, id DESC)',
+  'CREATE INDEX IF NOT EXISTS idx_groups_pillar ON groups(pillar_slug)',
+  'CREATE INDEX IF NOT EXISTS idx_groups_slug ON groups(slug)',
+  // --- Milestone 1: Events ---
+  `CREATE TABLE IF NOT EXISTS events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  agenda TEXT NOT NULL DEFAULT '',
+  group_id INTEGER,
+  pillar_slug TEXT,
+  starts_at TEXT NOT NULL,
+  ends_at TEXT,
+  created_by TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'scheduled' CHECK (status IN ('scheduled', 'live', 'done', 'cancelled')),
+  created_at TEXT NOT NULL
+)`,
+  `CREATE TABLE IF NOT EXISTS event_rsvps (
+  event_id INTEGER NOT NULL,
+  handle TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('going', 'maybe', 'not')),
+  PRIMARY KEY (event_id, handle)
+)`,
+  `CREATE INDEX IF NOT EXISTS idx_events_starts ON events(starts_at ASC);
+CREATE INDEX IF NOT EXISTS idx_events_group ON events(group_id);
+CREATE INDEX IF NOT EXISTS idx_events_pillar ON events(pillar_slug);
+CREATE INDEX IF NOT EXISTS idx_events_status ON events(status);
+CREATE INDEX IF NOT EXISTS idx_rsvps_event ON event_rsvps(event_id)`,
+  // --- Milestone 1: Votes ---
+  `CREATE TABLE IF NOT EXISTS seat_candidates (
+  pillar_slug TEXT NOT NULL,
+  handle TEXT NOT NULL,
+  statement TEXT NOT NULL,
+  schooling TEXT NOT NULL DEFAULT '',
+    background TEXT NOT NULL DEFAULT '',
+    pillar_part TEXT NOT NULL DEFAULT '',
+    mentorship TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+  PRIMARY KEY (pillar_slug, handle)
+)`,
+  `CREATE TABLE IF NOT EXISTS seat_votes (
+  pillar_slug TEXT NOT NULL,
+  voter_handle TEXT NOT NULL,
+  candidate_handle TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (pillar_slug, voter_handle)
+)`,
+  'CREATE INDEX IF NOT EXISTS idx_seat_votes_candidate ON seat_votes(pillar_slug, candidate_handle)',
+  `CREATE TABLE IF NOT EXISTS polls (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  subject_type TEXT NOT NULL DEFAULT 'group' CHECK (subject_type IN ('group', 'proposal')),
+  subject_id TEXT NOT NULL,
+  question TEXT NOT NULL,
+  created_by TEXT NOT NULL,
+  quorum INTEGER,
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed')),
+  created_at TEXT NOT NULL
+)`,
+  'CREATE INDEX IF NOT EXISTS idx_polls_subject ON polls(subject_type, subject_id)',
+  `CREATE TABLE IF NOT EXISTS poll_options (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  poll_id INTEGER NOT NULL,
+  label TEXT NOT NULL
+)`,
+  'CREATE INDEX IF NOT EXISTS idx_poll_options_poll ON poll_options(poll_id)',
+  `CREATE TABLE IF NOT EXISTS poll_ballots (
+  poll_id INTEGER NOT NULL,
+  option_id INTEGER NOT NULL,
+  handle TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (poll_id, handle)
+)`,
+  'CREATE INDEX IF NOT EXISTS idx_poll_ballots_poll ON poll_ballots(poll_id)',
 ];
 
 type PillarSeed = [number, string, string, string[], string];
@@ -149,6 +250,19 @@ function ensureInit(db: D1Database): Promise<void> {
       const stmts: D1PreparedStatement[] = PILLARS.map(([n, slug, name, focus, blurb]) =>
         db.prepare('INSERT OR IGNORE INTO pillars (number, slug, name, blurb, focus_json) VALUES (?, ?, ?, ?, ?)').bind(n, slug, name, blurb, JSON.stringify(focus)));
       await db.batch(stmts);
+      // One group per pillar — the gathering place of each pillar's
+      // secretariat and cohorts. Seeded EMPTY (no members, no posts,
+      // created_by NULL): the system seeds them, not a person.
+      const groupStmts: D1PreparedStatement[] = PILLARS.map(([n, slug, name]) =>
+        db.prepare(`INSERT OR IGNORE INTO groups
+          (slug, name, description, kind, pillar_slug, visibility, created_by, created_at)
+          VALUES (?, ?, ?, 'pillar', ?, 'public', NULL, ?)`).bind(
+          `pillar-${slug}`,
+          name,
+          `The gathering place of Pillar ${n} — ${name}. Home of its secretariat and cohorts; deliberation happens here, the feed is the public square.`,
+          slug,
+          now()));
+      await db.batch(groupStmts);
       // Pillar 12 was seeded as "Finance & Training"; the Framework names it
       // "Finance" (pillar 13 is the training pillar). Rename any existing row.
       await db.prepare(`UPDATE pillars SET name = 'Finance' WHERE number = 12 AND name = 'Finance & Training'`).run();
@@ -618,22 +732,6 @@ export async function onRequest(context: EventContext<Env, string, Record<string
       return json(200, { ...(await pillarJson(db, row)), members: await enrichProfiles(db, members) });
     }
 
-    const seatMatch = /^\/pillars\/([^/]+)\/secretariat$/.exec(path);
-    if (seatMatch && method === 'POST') {
-      const me = await authHandle(db, request);
-      if (!me) return err(401, 'missing or unknown X-Profile-Handle');
-      const slug = seatMatch[1];
-      if (!(await pillarExists(db, slug))) return err(404, 'pillar not found');
-      const body = await readJson(request);
-      const handle = asStr(body.handle).trim().toLowerCase();
-      const action = asStr(body.action).trim();
-      if (!(await profileExists(db, handle))) return err(404, 'that handle is not a member — secretariats seat real members only');
-      if (action === 'seat') await run(db, 'INSERT OR IGNORE INTO secretariats (pillar_slug, handle) VALUES (?, ?)', slug, handle);
-      else if (action === 'remove') await run(db, 'DELETE FROM secretariats WHERE pillar_slug = ? AND handle = ?', slug, handle);
-      else return err(400, 'action must be "seat" or "remove"');
-      return json(200, { pillar: slug, secretariat: await secretariatFor(db, slug) });
-    }
-
     // ------------------------------------------------ chamber (Phase 2, Milestone 1)
     if (path === '/chamber/token' && method === 'POST') {
       const me = await authHandle(db, request);
@@ -741,6 +839,730 @@ export async function onRequest(context: EventContext<Env, string, Record<string
       return json(201, { id: info.lastRowId, room: CHAMBER_ROOM, author_handle: me, body: text, created_at: now() });
     }
 
+    const seatMatch = /^\/pillars\/([^/]+)\/secretariat$/.exec(path);
+    if (seatMatch && method === 'POST') {
+      const me = await authHandle(db, request);
+      if (!me) return err(401, 'missing or unknown X-Profile-Handle');
+      const slug = seatMatch[1];
+      if (!(await pillarExists(db, slug))) return err(404, 'pillar not found');
+      const body = await readJson(request);
+      const handle = asStr(body.handle).trim().toLowerCase();
+      const action = asStr(body.action).trim();
+      if (!(await profileExists(db, handle))) return err(404, 'that handle is not a member — secretariats seat real members only');
+      if (action === 'seat') await run(db, 'INSERT OR IGNORE INTO secretariats (pillar_slug, handle) VALUES (?, ?)', slug, handle);
+      else if (action === 'remove') await run(db, 'DELETE FROM secretariats WHERE pillar_slug = ? AND handle = ?', slug, handle);
+      else return err(400, 'action must be "seat" or "remove"');
+      return json(200, { pillar: slug, secretariat: await secretariatFor(db, slug) });
+    }
+
+    type GroupRow = {
+      id: number; slug: string; name: string; description: string;
+      kind: string; pillar_slug: string | null; visibility: string;
+      created_by: string | null; created_at: string;
+    };
+    type GroupMemberRow = { handle: string; display_name: string; role: string; joined_at: string };
+    type GroupPostRow = { id: number; group_id: number; author_handle: string; body: string; created_at: string };
+
+    const GROUP_KINDS = new Set(['pillar', 'cohort', 'topic']);
+    const GROUP_VISIBILITIES = new Set(['public', 'private']);
+
+    // :id accepts a numeric id or a slug.
+    async function groupByIdOrSlug(db: D1Database, seg: string): Promise<GroupRow | null> {
+      if (/^\d+$/.test(seg)) {
+        return q<GroupRow>(db, 'SELECT id, slug, name, description, kind, pillar_slug, visibility, created_by, created_at FROM groups WHERE id = ?', Number(seg));
+      }
+      return q<GroupRow>(db, 'SELECT id, slug, name, description, kind, pillar_slug, visibility, created_by, created_at FROM groups WHERE slug = ?', seg);
+    }
+    async function groupMemberRole(db: D1Database, groupId: number, handle: string): Promise<string | null> {
+      const r = await q<{ role: string }>(db, 'SELECT role FROM group_members WHERE group_id = ? AND handle = ?', groupId, handle);
+      return r?.role ?? null;
+    }
+    async function groupMemberCount(db: D1Database, groupId: number): Promise<number> {
+      return (await q<{ c: number }>(db, 'SELECT COUNT(*) AS c FROM group_members WHERE group_id = ?', groupId))?.c ?? 0;
+    }
+    async function groupAdminCount(db: D1Database, groupId: number): Promise<number> {
+      return (await q<{ c: number }>(db, "SELECT COUNT(*) AS c FROM group_members WHERE group_id = ? AND role = 'admin'", groupId))?.c ?? 0;
+    }
+    async function groupJson(db: D1Database, row: GroupRow, viewer: string | null) {
+      return {
+        id: row.id, slug: row.slug, name: row.name, description: row.description,
+        kind: row.kind, pillar_slug: row.pillar_slug,
+        pillar_name: row.pillar_slug ? (await pillarRow(db, row.pillar_slug))?.name ?? row.pillar_slug : null,
+        visibility: row.visibility, created_by: row.created_by, created_at: row.created_at,
+        member_count: await groupMemberCount(db, row.id),
+        is_member: viewer ? (await groupMemberRole(db, row.id, viewer)) !== null : false,
+        is_admin: viewer ? (await groupMemberRole(db, row.id, viewer)) === 'admin' : false,
+      };
+    }
+    async function groupMembersJson(db: D1Database, groupId: number): Promise<GroupMemberRow[]> {
+      return qAll<GroupMemberRow>(db, `
+        SELECT gm.handle, p.display_name, gm.role, gm.joined_at
+        FROM group_members gm JOIN profiles p ON p.handle = gm.handle
+        WHERE gm.group_id = ? ORDER BY gm.role DESC, gm.joined_at ASC`, groupId);
+    }
+    async function groupPostsJson(db: D1Database, groupId: number) {
+      const rows = await qAll<GroupPostRow>(db, 'SELECT id, group_id, author_handle, body, created_at FROM group_posts WHERE group_id = ? ORDER BY created_at DESC, id DESC LIMIT 100', groupId);
+      const handles = [...new Set(rows.map((r) => r.author_handle))];
+      const names = new Map<string, string>();
+      if (handles.length) {
+        const { sql, params } = inList(handles);
+        for (const a of await qAll<{ handle: string; display_name: string }>(db, `SELECT handle, display_name FROM profiles WHERE handle IN (${sql})`, ...params)) names.set(a.handle, a.display_name);
+      }
+      return rows.map((r) => ({
+        id: r.id, group_id: r.group_id, author_handle: r.author_handle,
+        author_display_name: names.get(r.author_handle) ?? r.author_handle,
+        body: r.body, created_at: r.created_at,
+      }));
+    }
+    // A group is viewable by the viewer (or by anyone, if viewer is null and the
+    // group is public). Private groups are invisible to non-members: callers
+    // return 404 in that case so existence is not revealed.
+    async function canViewGroup(db: D1Database, row: GroupRow, viewer: string | null): Promise<boolean> {
+      if (row.visibility === 'public') return true;
+      if (!viewer) return false;
+      return (await groupMemberRole(db, row.id, viewer)) !== null;
+    }
+    function slugify(name: string): string {
+      return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+    }
+    async function uniqueGroupSlug(db: D1Database, base: string): Promise<string> {
+      let slug = base;
+      let n = 2;
+      while (await q(db, 'SELECT 1 AS one FROM groups WHERE slug = ?', slug)) {
+        slug = `${base}-${n++}`;
+        if (n > 100) throw new Error('could not find a free slug');
+      }
+      return slug;
+    }
+    // ------------------------------------------------------------ groups
+    if (path === '/groups' && method === 'GET') {
+      const viewer = url.searchParams.get('viewer') || null;
+      const rows = viewer
+        ? await qAll<GroupRow>(db, `SELECT id, slug, name, description, kind, pillar_slug, visibility, created_by, created_at FROM groups
+            WHERE visibility = 'public' OR id IN (SELECT group_id FROM group_members WHERE handle = ?)
+            ORDER BY kind ASC, name ASC`, viewer)
+        : await qAll<GroupRow>(db, `SELECT id, slug, name, description, kind, pillar_slug, visibility, created_by, created_at FROM groups
+            WHERE visibility = 'public' ORDER BY kind ASC, name ASC`);
+      const groups = [];
+      for (const row of rows) groups.push(await groupJson(db, row, viewer));
+      return json(200, { groups });
+    }
+
+    if (path === '/groups' && method === 'POST') {
+      const me = await authHandle(db, request);
+      if (!me) return err(401, 'missing or unknown X-Profile-Handle');
+      const body = await readJson(request);
+      const name = asStr(body.name).trim();
+      const description = asStr(body.description ?? '').trim();
+      const kind = asStr(body.kind ?? 'topic').trim();
+      const pillarSlug = asStr(body.pillar_slug ?? '').trim();
+      const visibility = asStr(body.visibility ?? 'public').trim();
+      if (!name || name.length > 80) return err(400, 'group name is required (max 80 chars)');
+      if (description.length > 500) return err(400, 'description max 500 chars');
+      if (!GROUP_KINDS.has(kind)) return err(400, "kind must be 'pillar', 'cohort', or 'topic'");
+      if (kind === 'pillar') return err(400, 'pillar groups are seeded by the system — one per pillar already exists');
+      if (!GROUP_VISIBILITIES.has(visibility)) return err(400, "visibility must be 'public' or 'private'");
+      if (pillarSlug && !(await pillarExists(db, pillarSlug))) return err(400, 'unknown pillar');
+      const base = slugify(name);
+      if (base.length < 3) return err(400, 'group name must contain at least 3 letters or numbers');
+      const slug = await uniqueGroupSlug(db, base);
+      const info = await run(db, 'INSERT INTO groups (slug, name, description, kind, pillar_slug, visibility, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        slug, name, description, kind, pillarSlug || null, visibility, me, now());
+      await run(db, "INSERT INTO group_members (group_id, handle, role, joined_at) VALUES (?, ?, 'admin', ?)", info.lastRowId, me, now());
+      const row = await groupByIdOrSlug(db, String(info.lastRowId));
+      return json(201, row ? await groupJson(db, row, me) : null);
+    }
+
+    const groupMatch = /^\/groups\/([^/]+)$/.exec(path);
+    if (groupMatch && method === 'GET') {
+      const viewer = url.searchParams.get('viewer') || null;
+      const row = await groupByIdOrSlug(db, groupMatch[1]);
+      if (!row || !(await canViewGroup(db, row, viewer))) return err(404, 'group not found');
+      return json(200, {
+        ...(await groupJson(db, row, viewer)),
+        members: await groupMembersJson(db, row.id),
+        posts: await groupPostsJson(db, row.id),
+      });
+    }
+
+    const groupJoinMatch = /^\/groups\/([^/]+)\/join$/.exec(path);
+    if (groupJoinMatch && method === 'POST') {
+      const me = await authHandle(db, request);
+      if (!me) return err(401, 'missing or unknown X-Profile-Handle');
+      const row = await groupByIdOrSlug(db, groupJoinMatch[1]);
+      if (!row) return err(404, 'group not found');
+      if (row.visibility === 'private') return err(403, 'this group is private — an admin adds members');
+      if (await groupMemberRole(db, row.id, me)) return err(409, 'already a member');
+      // First joiner of an admin-less group becomes its admin (self-healing:
+      // a group whose admins all left is never stuck without one).
+      const role = (await groupAdminCount(db, row.id)) === 0 ? 'admin' : 'member';
+      await run(db, 'INSERT INTO group_members (group_id, handle, role, joined_at) VALUES (?, ?, ?, ?)', row.id, me, role, now());
+      return json(200, { ...(await groupJson(db, row, me)), role });
+    }
+
+    const groupLeaveMatch = /^\/groups\/([^/]+)\/leave$/.exec(path);
+    if (groupLeaveMatch && method === 'POST') {
+      const me = await authHandle(db, request);
+      if (!me) return err(401, 'missing or unknown X-Profile-Handle');
+      const row = await groupByIdOrSlug(db, groupLeaveMatch[1]);
+      if (!row) return err(404, 'group not found');
+      const role = await groupMemberRole(db, row.id, me);
+      if (!role) return err(409, 'not a member');
+      await run(db, 'DELETE FROM group_members WHERE group_id = ? AND handle = ?', row.id, me);
+      if (role === 'admin' && (await groupAdminCount(db, row.id)) === 0) {
+        // Last admin left: promote the earliest-joined remaining member.
+        const next = await q<{ handle: string }>(db, 'SELECT handle FROM group_members WHERE group_id = ? ORDER BY joined_at ASC, handle ASC LIMIT 1', row.id);
+        if (next) await run(db, "UPDATE group_members SET role = 'admin' WHERE group_id = ? AND handle = ?", row.id, next.handle);
+      }
+      return json(200, { ...(await groupJson(db, row, me)), role: null });
+    }
+
+    const groupMembersMatch = /^\/groups\/([^/]+)\/members$/.exec(path);
+    if (groupMembersMatch && method === 'POST') {
+      const me = await authHandle(db, request);
+      if (!me) return err(401, 'missing or unknown X-Profile-Handle');
+      const row = await groupByIdOrSlug(db, groupMembersMatch[1]);
+      if (!row) return err(404, 'group not found');
+      if ((await groupMemberRole(db, row.id, me)) !== 'admin') return err(403, 'only a group admin can add members');
+      const body = await readJson(request);
+      const handle = asStr(body.handle).trim().toLowerCase();
+      if (!HANDLE_RE.test(handle)) return err(400, 'handle must be 3–30 lowercase letters, numbers, or underscores');
+      if (!(await profileExists(db, handle))) return err(404, 'that handle is not a member — groups add real members only');
+      if (await groupMemberRole(db, row.id, handle)) return err(409, 'already a member');
+      await run(db, "INSERT INTO group_members (group_id, handle, role, joined_at) VALUES (?, ?, 'member', ?)", row.id, handle, now());
+      return json(200, { group_id: row.id, members: await groupMembersJson(db, row.id) });
+    }
+
+    const groupPostsMatch = /^\/groups\/([^/]+)\/posts$/.exec(path);
+    if (groupPostsMatch) {
+      const row = await groupByIdOrSlug(db, groupPostsMatch[1]);
+      if (!row) return err(404, 'group not found');
+      if (method === 'GET') {
+        const viewer = url.searchParams.get('viewer') || null;
+        if (!(await canViewGroup(db, row, viewer))) return err(404, 'group not found');
+        return json(200, { posts: await groupPostsJson(db, row.id) });
+      }
+      if (method === 'POST') {
+        const me = await authHandle(db, request);
+        if (!me) return err(401, 'missing or unknown X-Profile-Handle');
+        if (!(await groupMemberRole(db, row.id, me))) return err(403, 'only group members can post here — join the group first');
+        const bodyJson = await readJson(request);
+        const body = asStr(bodyJson.body).trim();
+        if (!body || body.length > MAX_BODY) return err(400, 'post required, max 500 chars');
+        const info = await run(db, 'INSERT INTO group_posts (group_id, author_handle, body, created_at) VALUES (?, ?, ?, ?)', row.id, me, body, now());
+        const created = await q<GroupPostRow>(db, 'SELECT id, group_id, author_handle, body, created_at FROM group_posts WHERE id = ?', info.lastRowId);
+        const author = await q<{ display_name: string }>(db, 'SELECT display_name FROM profiles WHERE handle = ?', me);
+        return json(201, created ? {
+          id: created.id, group_id: created.group_id, author_handle: created.author_handle,
+          author_display_name: author?.display_name ?? me, body: created.body, created_at: created.created_at,
+        } : null);
+      }
+    }
+
+    // ---------------------------------------------------------------- events
+    type EventRow = {
+      id: number; title: string; description: string; agenda: string;
+      group_id: number | null; pillar_slug: string | null;
+      starts_at: string; ends_at: string | null;
+      created_by: string; status: string; created_at: string;
+    };
+    const EVENT_STATUSES = new Set(['scheduled', 'live', 'done', 'cancelled']);
+    const RSVP_STATUSES = new Set(['going', 'maybe', 'not']);
+    const MAX_EVENT_TITLE = 120;
+    const MAX_EVENT_DESCRIPTION = 1000;
+    const MAX_EVENT_AGENDA = 2000;
+
+    // Server-side mirror of the live rule. `nowMs` is Date.now() at request time.
+    function eventIsLive(row: EventRow, nowMs: number): boolean {
+      if (row.status === 'live') return true;
+      if (row.status !== 'scheduled') return false;
+      const start = Date.parse(row.starts_at);
+      if (Number.isNaN(start)) return false;
+      const end = row.ends_at ? Date.parse(row.ends_at) : start + 2 * 60 * 60 * 1000;
+      return nowMs >= start && nowMs < end;
+    }
+
+    // One event (or a list) with RSVP counts, creator display name, pillar name,
+    // is_live, and the viewer's own RSVP — batched like enrichPosts, not N+1.
+    async function enrichEvents(db: D1Database, rows: EventRow[], viewer: string | null) {
+      if (!rows.length) return [];
+      const nowMs = Date.now();
+      const ids = rows.map((r) => r.id);
+      const { sql: idSql, params: idParams } = inList(ids.map(String));
+      const counts = new Map<number, { going: number; maybe: number; not: number }>();
+      for (const r of await qAll<{ event_id: number; status: string; c: number }>(db,
+        `SELECT event_id, status, COUNT(*) AS c FROM event_rsvps WHERE event_id IN (${idSql}) GROUP BY event_id, status`, ...idParams)) {
+        const c = counts.get(r.event_id) ?? { going: 0, maybe: 0, not: 0 };
+        if (r.status === 'going' || r.status === 'maybe' || r.status === 'not') c[r.status] = r.c;
+        counts.set(r.event_id, c);
+      }
+      const creators = new Map<string, string>();
+      const handles = [...new Set(rows.map((r) => r.created_by))];
+      const { sql: hSql, params: hParams } = inList(handles);
+      for (const a of await qAll<{ handle: string; display_name: string }>(db,
+        `SELECT handle, display_name FROM profiles WHERE handle IN (${hSql})`, ...hParams)) creators.set(a.handle, a.display_name);
+      const pillarNames = new Map<string, string>();
+      const slugs = [...new Set(rows.map((r) => r.pillar_slug).filter((s): s is string => !!s))];
+      if (slugs.length) {
+        const { sql: pSql, params: pParams } = inList(slugs);
+        for (const p of await qAll<{ slug: string; name: string }>(db,
+          `SELECT slug, name FROM pillars WHERE slug IN (${pSql})`, ...pParams)) pillarNames.set(p.slug, p.name);
+      }
+      const mine = new Map<number, string>();
+      if (viewer) {
+        for (const r of await qAll<{ event_id: number; status: string }>(db,
+          `SELECT event_id, status FROM event_rsvps WHERE handle = ? AND event_id IN (${idSql})`, viewer, ...idParams)) mine.set(r.event_id, r.status);
+      }
+      return rows.map((row) => ({
+        id: row.id, title: row.title, description: row.description, agenda: row.agenda,
+        group_id: row.group_id, pillar_slug: row.pillar_slug,
+        pillar_name: row.pillar_slug ? (pillarNames.get(row.pillar_slug) ?? row.pillar_slug) : null,
+        starts_at: row.starts_at, ends_at: row.ends_at,
+        created_by: row.created_by,
+        creator_display_name: creators.get(row.created_by) ?? row.created_by,
+        status: row.status, is_live: eventIsLive(row, nowMs), created_at: row.created_at,
+        rsvp_counts: counts.get(row.id) ?? { going: 0, maybe: 0, not: 0 },
+        my_rsvp: mine.get(row.id) ?? null,
+      }));
+    }
+
+    async function eventJson(db: D1Database, id: number, viewer: string | null) {
+      const row = await q<EventRow>(db,
+        'SELECT id, title, description, agenda, group_id, pillar_slug, starts_at, ends_at, created_by, status, created_at FROM events WHERE id = ?', id);
+      if (!row) return null;
+      return (await enrichEvents(db, [row], viewer))[0];
+    }
+
+    // Parse an optional group id from JSON (number or numeric string). Returns
+    // null when absent/empty. group_id is stored as-is; its existence is NOT
+    // checked here — the Groups feature is still landing (see INTEGRATION.md).
+    function parseGroupId(body: Record<string, unknown>): { ok: true; value: number | null } | { ok: false; error: string } {
+      const v = body.group_id ?? body.groupId;
+      if (v === undefined || v === null || v === '') return { ok: true, value: null };
+      const n = typeof v === 'number' ? v : Number(asStr(v).trim());
+      if (!Number.isInteger(n) || n <= 0) return { ok: false, error: 'group_id must be a group id number' };
+      return { ok: true, value: n };
+    }
+
+    if (path === '/events' && method === 'GET') {
+      const viewer = url.searchParams.get('viewer') || null;
+      const scope = url.searchParams.get('scope') ?? 'upcoming';
+      if (scope !== 'upcoming' && scope !== 'past' && scope !== 'all') return err(400, 'scope must be upcoming, past, or all');
+      const groupParam = url.searchParams.get('group');
+      const pillarParam = (url.searchParams.get('pillar') ?? '').trim();
+      let groupFilter: number | null = null;
+      if (groupParam !== null && groupParam !== '') {
+        const n = Number(groupParam);
+        if (!Number.isInteger(n) || n <= 0) return err(400, 'group must be a group id number');
+        groupFilter = n;
+      }
+      if (pillarParam && !(await pillarExists(db, pillarParam))) return err(400, 'unknown pillar');
+      const nowISO = now();
+      const where: string[] = [];
+      const params: Param[] = [];
+      if (groupFilter !== null) { where.push('group_id = ?'); params.push(groupFilter); }
+      if (pillarParam) { where.push('pillar_slug = ?'); params.push(pillarParam); }
+      if (scope === 'upcoming') {
+        // Live now, or scheduled and not yet over. The 2-hour default window
+        // (datetime(starts_at, '+2 hours')) is the SQL mirror of eventIsLive.
+        where.push(`(status = 'live' OR (status = 'scheduled' AND COALESCE(ends_at, datetime(starts_at, '+2 hours')) >= ?))`);
+        params.push(nowISO);
+      } else if (scope === 'past') {
+        where.push(`(status IN ('done','cancelled') OR (status = 'scheduled' AND COALESCE(ends_at, datetime(starts_at, '+2 hours')) < ?))`);
+        params.push(nowISO);
+      }
+      const whereSql = where.length ? 'WHERE ' + where.join(' AND ') : '';
+      const rows = await qAll<EventRow>(db,
+        `SELECT id, title, description, agenda, group_id, pillar_slug, starts_at, ends_at, created_by, status, created_at
+         FROM events ${whereSql} ORDER BY starts_at ASC, id ASC LIMIT 100`, ...params);
+      const events = await enrichEvents(db, rows, viewer);
+      // Live sessions first within upcoming, soonest first; past newest first.
+      if (scope === 'upcoming') events.sort((a, b) => Number(b.is_live) - Number(a.is_live) || a.starts_at.localeCompare(b.starts_at));
+      else if (scope === 'past') events.sort((a, b) => b.starts_at.localeCompare(a.starts_at));
+      return json(200, { events });
+    }
+
+    if (path === '/events' && method === 'POST') {
+      const me = await authHandle(db, request);
+      if (!me) return err(401, 'missing or unknown X-Profile-Handle');
+      const body = await readJson(request);
+      const title = asStr(body.title).trim();
+      const description = asStr(body.description ?? '').trim();
+      const agenda = asStr(body.agenda ?? '').trim();
+      const pillarSlug = asStr(body.pillar_slug ?? body.pillar ?? '').trim();
+      const startsRaw = asStr(body.starts_at).trim();
+      const endsRaw = asStr(body.ends_at ?? '').trim();
+      if (!title || title.length > MAX_EVENT_TITLE) return err(400, 'title is required (max 120 chars)');
+      if (description.length > MAX_EVENT_DESCRIPTION) return err(400, 'description max 1000 chars');
+      if (agenda.length > MAX_EVENT_AGENDA) return err(400, 'agenda max 2000 chars');
+      if (pillarSlug && !(await pillarExists(db, pillarSlug))) return err(400, 'unknown pillar');
+      const groupParsed = parseGroupId(body);
+      if (!groupParsed.ok) return err(400, groupParsed.error);
+      if (groupParsed.value !== null && !(await q(db, 'SELECT 1 AS one FROM groups WHERE id = ?', groupParsed.value))) return err(400, 'unknown group');
+      const startsMs = Date.parse(startsRaw);
+      if (!startsRaw || Number.isNaN(startsMs)) return err(400, 'starts_at must be a valid ISO date/time');
+      let endsISO: string | null = null;
+      if (endsRaw) {
+        const endsMs = Date.parse(endsRaw);
+        if (Number.isNaN(endsMs)) return err(400, 'ends_at must be a valid ISO date/time');
+        if (endsMs <= startsMs) return err(400, 'ends_at must be after starts_at');
+        endsISO = new Date(endsMs).toISOString();
+      }
+      // New events always start as 'scheduled'; the creator marks them live/done/
+      // cancelled via POST /api/events/:id/status. Any member may schedule a
+      // session — there is no chair/moderator role in Phase 1 (see INTEGRATION.md).
+      const info = await run(db,
+        `INSERT INTO events (title, description, agenda, group_id, pillar_slug, starts_at, ends_at, created_by, status, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'scheduled', ?)`,
+        title, description, agenda, groupParsed.value, pillarSlug || null,
+        new Date(startsMs).toISOString(), endsISO, me, now());
+      return json(201, await eventJson(db, info.lastRowId, me));
+    }
+
+    const eventMatch = /^\/events\/(\d+)$/.exec(path);
+    if (eventMatch && method === 'GET') {
+      const viewer = url.searchParams.get('viewer') || null;
+      const ev = await eventJson(db, Number(eventMatch[1]), viewer);
+      if (!ev) return err(404, 'event not found');
+      return json(200, ev);
+    }
+
+    const rsvpMatch = /^\/events\/(\d+)\/rsvp$/.exec(path);
+    if (rsvpMatch && method === 'POST') {
+      const me = await authHandle(db, request);
+      if (!me) return err(401, 'missing or unknown X-Profile-Handle');
+      const id = Number(rsvpMatch[1]);
+      const ev = await q<{ id: number; status: string }>(db, 'SELECT id, status FROM events WHERE id = ?', id);
+      if (!ev) return err(404, 'event not found');
+      if (ev.status === 'done' || ev.status === 'cancelled') return err(400, 'this session is over — RSVPs are closed');
+      const body = await readJson(request);
+      const status = asStr(body.status).trim();
+      if (!RSVP_STATUSES.has(status)) return err(400, "status must be 'going', 'maybe', or 'not'");
+      // One RSVP per member, changeable: INSERT OR REPLACE overwrites the
+      // member's previous RSVP for this event. Switching to 'not' is how a
+      // member withdraws — there is no separate delete in the MVP.
+      await run(db, 'INSERT OR REPLACE INTO event_rsvps (event_id, handle, status) VALUES (?, ?, ?)', id, me, status);
+      return json(200, await eventJson(db, id, me));
+    }
+
+    const eventStatusMatch = /^\/events\/(\d+)\/status$/.exec(path);
+    if (eventStatusMatch && method === 'POST') {
+      const me = await authHandle(db, request);
+      if (!me) return err(401, 'missing or unknown X-Profile-Handle');
+      const id = Number(eventStatusMatch[1]);
+      const ev = await q<{ id: number; created_by: string }>(db, 'SELECT id, created_by FROM events WHERE id = ?', id);
+      if (!ev) return err(404, 'event not found');
+      if (ev.created_by !== me) return err(403, 'only the event creator can change its status');
+      const body = await readJson(request);
+      const status = asStr(body.status).trim();
+      if (!EVENT_STATUSES.has(status)) return err(400, "status must be 'scheduled', 'live', 'done', or 'cancelled'");
+      await run(db, 'UPDATE events SET status = ? WHERE id = ?', status, id);
+      return json(200, await eventJson(db, id, me));
+    }
+    // ---------------------------------------------------------------- votes
+    // Seat-vote (public signal of rapport — ADVISORY ONLY) + polls + the
+    // council-vote mechanism. Seats are NEVER filled here: seating stays via
+    // POST /api/pillars/:slug/secretariat (OIS outreach). This code never
+    // writes to the secretariats table.
+    //
+    // Group polls resolve through the Groups block above: group ids may
+    // arrive as a numeric id or a slug, and groupByIdOrSlug() resolves both
+    // to the group's row (groups.id INTEGER, group_members(group_id, handle)).
+    // Poll subject_ids are always the canonical numeric group id.
+
+    type SeatCandidateRow = {
+      pillar_slug: string; handle: string; statement: string; schooling: string;
+      background: string; pillar_part: string; mentorship: string;
+      created_at: string; display_name: string; profession: string; vote_count: number;
+    };
+    type PollRow = {
+      id: number; subject_type: string; subject_id: string; question: string;
+      created_by: string; quorum: number | null; status: string; created_at: string;
+    };
+
+    // Group ids may arrive as a numeric id or a slug (pillar-technology-ai):
+    // resolve through the Groups helper so both work. groupByIdOrSlug is
+    // defined by the Groups block above (same onRequest scope, hoisted).
+    async function groupMemberExists(db: D1Database, groupId: string, handle: string): Promise<boolean> {
+      const g = await groupByIdOrSlug(db, groupId);
+      if (!g) return false;
+      return (await q(db, 'SELECT 1 AS one FROM group_members WHERE group_id = ? AND handle = ?', g.id, handle)) !== null;
+    }
+
+    // Candidates for one pillar, with vote counts and the viewer's own vote.
+    async function seatCandidatesJson(db: D1Database, slug: string, viewer: string | null) {
+      const rows = await qAll<SeatCandidateRow>(db, `
+        SELECT c.pillar_slug, c.handle, c.statement, c.schooling, c.background,
+               c.pillar_part, c.mentorship, c.created_at,
+               p.display_name, p.profession,
+               (SELECT COUNT(*) FROM seat_votes v
+                 WHERE v.pillar_slug = c.pillar_slug AND v.candidate_handle = c.handle) AS vote_count
+        FROM seat_candidates c JOIN profiles p ON p.handle = c.handle
+        WHERE c.pillar_slug = ? ORDER BY vote_count DESC, c.created_at ASC`, slug);
+      const my = viewer
+        ? await q<{ candidate_handle: string }>(db, 'SELECT candidate_handle FROM seat_votes WHERE pillar_slug = ? AND voter_handle = ?', slug, viewer)
+        : null;
+      const total = (await q<{ c: number }>(db, 'SELECT COUNT(*) AS c FROM seat_votes WHERE pillar_slug = ?', slug))?.c ?? 0;
+      return {
+        pillar: slug,
+        candidates: rows.map((r) => ({
+          handle: r.handle, display_name: r.display_name, profession: r.profession,
+          statement: r.statement, schooling: r.schooling, background: r.background,
+          pillar_part: r.pillar_part, mentorship: r.mentorship, created_at: r.created_at,
+          vote_count: r.vote_count, voted_by_viewer: my?.candidate_handle === r.handle,
+        })),
+        my_vote: my?.candidate_handle ?? null,
+        total_votes: total,
+      };
+    }
+
+    // Lightweight seat-vote tally (same numbers as the candidates list).
+    async function seatVoteJson(db: D1Database, slug: string, viewer: string | null) {
+      const tally = await qAll<{ candidate_handle: string; display_name: string; votes: number }>(db, `
+        SELECT v.candidate_handle, p.display_name, COUNT(*) AS votes
+        FROM seat_votes v JOIN profiles p ON p.handle = v.candidate_handle
+        WHERE v.pillar_slug = ? GROUP BY v.candidate_handle ORDER BY votes DESC, v.candidate_handle ASC`, slug);
+      const my = viewer
+        ? await q<{ candidate_handle: string }>(db, 'SELECT candidate_handle FROM seat_votes WHERE pillar_slug = ? AND voter_handle = ?', slug, viewer)
+        : null;
+      const total = tally.reduce((n, t) => n + t.votes, 0);
+      return { pillar: slug, total_votes: total, my_vote: my?.candidate_handle ?? null, tally };
+    }
+
+    // One poll with options + tallies + the public ballot record + my ballot.
+    async function pollJson(db: D1Database, poll: PollRow, viewer: string | null) {
+      const options = await qAll<{ id: number; label: string }>(db, 'SELECT id, label FROM poll_options WHERE poll_id = ? ORDER BY id ASC', poll.id);
+      const counts = new Map<number, number>();
+      for (const r of await qAll<{ option_id: number; c: number }>(db, 'SELECT option_id, COUNT(*) AS c FROM poll_ballots WHERE poll_id = ? GROUP BY option_id', poll.id)) counts.set(r.option_id, r.c);
+      const ballots = await qAll<{ handle: string; display_name: string | null; option_id: number; option_label: string; created_at: string }>(db, `
+        SELECT b.handle, p.display_name, b.option_id, o.label AS option_label, b.created_at
+        FROM poll_ballots b
+        JOIN poll_options o ON o.id = b.option_id
+        LEFT JOIN profiles p ON p.handle = b.handle
+        WHERE b.poll_id = ? ORDER BY b.created_at ASC, b.handle ASC`, poll.id);
+      const my = viewer
+        ? await q<{ option_id: number }>(db, 'SELECT option_id FROM poll_ballots WHERE poll_id = ? AND handle = ?', poll.id, viewer)
+        : null;
+      const total = ballots.length;
+      return {
+        id: poll.id, subject_type: poll.subject_type, subject_id: poll.subject_id,
+        question: poll.question, created_by: poll.created_by, quorum: poll.quorum,
+        status: poll.status, created_at: poll.created_at,
+        options: options.map((o) => ({ id: o.id, label: o.label, votes: counts.get(o.id) ?? 0 })),
+        ballots: ballots.map((b) => ({
+          handle: b.handle, display_name: b.display_name ?? b.handle,
+          option_id: b.option_id, option_label: b.option_label, created_at: b.created_at,
+        })),
+        my_ballot: my?.option_id ?? null,
+        total_ballots: total,
+        quorum_met: poll.quorum === null ? null : total >= poll.quorum,
+      };
+    }
+
+    function validatePollInput(body: Record<string, unknown>): { ok: true; question: string; options: string[]; quorum: number | null } | { ok: false; error: string } {
+      const question = asStr(body.question).trim();
+      const rawOptions = Array.isArray(body.options) ? body.options : [];
+      const options = rawOptions.map((o) => asStr(o).trim()).filter((o) => o.length > 0);
+      const quorumRaw = body.quorum;
+      let quorum: number | null = null;
+      if (quorumRaw !== undefined && quorumRaw !== null && quorumRaw !== '') {
+        quorum = Number(quorumRaw);
+        if (!Number.isInteger(quorum) || quorum < 1) return { ok: false, error: 'quorum must be a whole number of 1 or more' };
+      }
+      if (!question || question.length > 300) return { ok: false, error: 'question is required (max 300 chars)' };
+      if (options.length < 2 || options.length > 10) return { ok: false, error: 'a poll needs 2–10 options' };
+      if (options.some((o) => o.length > 80)) return { ok: false, error: 'each option max 80 chars' };
+      if (new Set(options).size !== options.length) return { ok: false, error: 'options must be distinct' };
+      return { ok: true, question, options, quorum };
+    }
+
+    async function createPoll(db: D1Database, subjectType: string, subjectId: string, question: string, optionLabels: string[], createdBy: string, quorum: number | null) {
+      const info = await run(db,
+        "INSERT INTO polls (subject_type, subject_id, question, created_by, quorum, status, created_at) VALUES (?, ?, ?, ?, ?, 'open', ?)",
+        subjectType, subjectId, question, createdBy, quorum, now());
+      for (const label of optionLabels) {
+        await run(db, 'INSERT INTO poll_options (poll_id, label) VALUES (?, ?)', info.lastRowId, label);
+      }
+      const row = await q<PollRow>(db, 'SELECT id, subject_type, subject_id, question, created_by, quorum, status, created_at FROM polls WHERE id = ?', info.lastRowId);
+      return row ? pollJson(db, row, createdBy) : null;
+    }
+
+    async function pollRowById(db: D1Database, id: number): Promise<PollRow | null> {
+      return q<PollRow>(db, 'SELECT id, subject_type, subject_id, question, created_by, quorum, status, created_at FROM polls WHERE id = ?', id);
+    }
+
+    // --- seat candidates -------------------------------------------------
+    const seatCandMatch = /^\/pillars\/([^/]+)\/candidates$/.exec(path);
+    if (seatCandMatch) {
+      const slug = seatCandMatch[1];
+      if (method === 'GET') {
+        if (!(await pillarExists(db, slug))) return err(404, 'pillar not found');
+        return json(200, await seatCandidatesJson(db, slug, url.searchParams.get('viewer') || null));
+      }
+      if (method === 'POST') {
+        const me = await authHandle(db, request);
+        if (!me) return err(401, 'missing or unknown X-Profile-Handle');
+        if (!(await pillarExists(db, slug))) return err(404, 'pillar not found');
+        const body = await readJson(request);
+        const statement = asStr(body.statement).trim();
+        const schooling = asStr(body.schooling ?? '').trim();
+        const background = asStr(body.background ?? '').trim();
+        const pillarPart = asStr(body.pillar_part ?? body.pillarPart ?? '').trim();
+        const mentorship = asStr(body.mentorship ?? '').trim();
+        if (!statement || statement.length > 500) return err(400, 'statement is required (max 500 chars)');
+        if (!pillarPart || pillarPart.length > 200) return err(400, 'pillar part is required (max 200 chars) — which part of this pillar you take part in and are mastering');
+        if (schooling.length > 200) return err(400, 'schooling max 200 chars');
+        if (background.length > 1000) return err(400, 'background max 1000 chars');
+        if (mentorship.length > 500) return err(400, 'mentorship max 500 chars');
+        // Upsert: re-declaring updates your record (original created_at kept).
+        await run(db, `INSERT INTO seat_candidates
+            (pillar_slug, handle, statement, schooling, background, pillar_part, mentorship, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(pillar_slug, handle) DO UPDATE SET
+              statement = excluded.statement, schooling = excluded.schooling,
+              background = excluded.background, pillar_part = excluded.pillar_part,
+              mentorship = excluded.mentorship`,
+          slug, me, statement, schooling, background, pillarPart, mentorship, now());
+        return json(200, await seatCandidatesJson(db, slug, me));
+      }
+      if (method === 'DELETE') {
+        const me = await authHandle(db, request);
+        if (!me) return err(401, 'missing or unknown X-Profile-Handle');
+        if (!(await pillarExists(db, slug))) return err(404, 'pillar not found');
+        // Withdrawing a candidacy also removes the votes cast for it.
+        await run(db, 'DELETE FROM seat_votes WHERE pillar_slug = ? AND candidate_handle = ?', slug, me);
+        await run(db, 'DELETE FROM seat_candidates WHERE pillar_slug = ? AND handle = ?', slug, me);
+        return json(200, { removed: true });
+      }
+    }
+
+    // --- seat vote -------------------------------------------------------
+    const seatVoteMatch = /^\/pillars\/([^/]+)\/seat-vote$/.exec(path);
+    if (seatVoteMatch) {
+      const slug = seatVoteMatch[1];
+      if (method === 'GET') {
+        if (!(await pillarExists(db, slug))) return err(404, 'pillar not found');
+        return json(200, await seatVoteJson(db, slug, url.searchParams.get('viewer') || null));
+      }
+      if (method === 'POST') {
+        const me = await authHandle(db, request);
+        if (!me) return err(401, 'missing or unknown X-Profile-Handle');
+        if (!(await pillarExists(db, slug))) return err(404, 'pillar not found');
+        const body = await readJson(request);
+        const cand = asStr(body.candidate_handle ?? body.candidateHandle ?? '').trim().toLowerCase();
+        if (!cand) {
+          // No candidate given = withdraw my vote for this pillar.
+          await run(db, 'DELETE FROM seat_votes WHERE pillar_slug = ? AND voter_handle = ?', slug, me);
+          return json(200, await seatVoteJson(db, slug, me));
+        }
+        const isCand = await q(db, 'SELECT 1 AS one FROM seat_candidates WHERE pillar_slug = ? AND handle = ?', slug, cand);
+        if (!isCand) return err(404, 'that handle is not a candidate for this pillar');
+        // Upsert: one vote per voter per pillar; re-voting moves the vote.
+        await run(db, `INSERT INTO seat_votes (pillar_slug, voter_handle, candidate_handle, created_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(pillar_slug, voter_handle) DO UPDATE SET
+              candidate_handle = excluded.candidate_handle, created_at = excluded.created_at`,
+          slug, me, cand, now());
+        return json(200, await seatVoteJson(db, slug, me));
+      }
+    }
+
+    // --- group polls -----------------------------------------------------
+    const groupPollsMatch = /^\/groups\/([^/]+)\/polls$/.exec(path);
+    if (groupPollsMatch) {
+      // Canonical group id: resolve a slug to its numeric id up front, so the
+      // poll subject_id is always the numeric id whichever form the URL used.
+      const groupRow = await groupByIdOrSlug(db, groupPollsMatch[1]);
+      if (!groupRow) return err(404, 'group not found');
+      const groupId = String(groupRow.id);
+      if (method === 'GET') {
+        const rows = await qAll<PollRow>(db, `SELECT id, subject_type, subject_id, question, created_by, quorum, status, created_at
+          FROM polls WHERE subject_type = 'group' AND subject_id = ? ORDER BY created_at DESC, id DESC`, groupId);
+        const viewer = url.searchParams.get('viewer') || null;
+        const polls = [];
+        for (const r of rows) polls.push(await pollJson(db, r, viewer));
+        return json(200, { group_id: groupId, polls });
+      }
+      if (method === 'POST') {
+        const me = await authHandle(db, request);
+        if (!me) return err(401, 'missing or unknown X-Profile-Handle');
+        if (!(await groupMemberExists(db, groupId, me))) return err(403, 'only members of this group can create a poll here');
+        const v = validatePollInput(await readJson(request));
+        if (!v.ok) return err(400, v.error);
+        return json(201, await createPoll(db, 'group', groupId, v.question, v.options, me, v.quorum));
+      }
+    }
+
+    // --- generic poll create (the council-vote plug-in point) ------------
+    // POST /api/polls creates a poll on any subject. Group polls go through
+    // here with subject_type 'group'; a council vote on a proposal is the
+    // same call with subject_type 'proposal', subject_id = proposal id,
+    // options exactly ['Yes', 'No', 'Abstain'], quorum set. No proposal
+    // existence check yet — proposals land in Milestone 2 (see
+    // INTEGRATION.md); the Proposals feature owns who may open a council vote.
+    if (path === '/polls' && method === 'POST') {
+      const me = await authHandle(db, request);
+      if (!me) return err(401, 'missing or unknown X-Profile-Handle');
+      const body = await readJson(request);
+      const subjectType = asStr(body.subject_type ?? body.subjectType ?? 'group').trim();
+      let subjectId = asStr(body.subject_id ?? body.subjectId ?? '').trim();
+      if (subjectType !== 'group' && subjectType !== 'proposal') return err(400, "subject_type must be 'group' or 'proposal'");
+      if (!subjectId) return err(400, 'subject_id is required');
+      if (subjectType === 'group') {
+        // Canonical group id: a slug resolves to its numeric id so the poll
+        // subject_id matches the group-poll routes.
+        const g = await groupByIdOrSlug(db, subjectId);
+        if (!g) return err(404, 'group not found');
+        subjectId = String(g.id);
+        if (!(await groupMemberExists(db, subjectId, me))) return err(403, 'only members of this group can create a poll here');
+      }
+      const v = validatePollInput(body);
+      if (!v.ok) return err(400, v.error);
+      return json(201, await createPoll(db, subjectType, subjectId, v.question, v.options, me, v.quorum));
+    }
+
+    // --- single poll: read / vote / close --------------------------------
+    const pollMatch = /^\/polls\/(\d+)$/.exec(path);
+    if (pollMatch && method === 'GET') {
+      const poll = await pollRowById(db, Number(pollMatch[1]));
+      if (!poll) return err(404, 'poll not found');
+      return json(200, await pollJson(db, poll, url.searchParams.get('viewer') || null));
+    }
+
+    const pollVoteMatch = /^\/polls\/(\d+)\/vote$/.exec(path);
+    if (pollVoteMatch && method === 'POST') {
+      const me = await authHandle(db, request);
+      if (!me) return err(401, 'missing or unknown X-Profile-Handle');
+      const poll = await pollRowById(db, Number(pollVoteMatch[1]));
+      if (!poll) return err(404, 'poll not found');
+      if (poll.status !== 'open') return err(400, 'this vote is closed');
+      const body = await readJson(request);
+      const optionId = Number(body.option_id ?? body.optionId);
+      if (!Number.isInteger(optionId)) return err(400, 'option_id is required');
+      const option = await q(db, 'SELECT id FROM poll_options WHERE id = ? AND poll_id = ?', optionId, poll.id);
+      if (!option) return err(400, 'unknown option for this poll');
+      // Upsert: one ballot per voter per poll; re-voting moves the ballot.
+      // ELIGIBILITY HOOK (Milestone 2): if a council vote is ever restricted
+      // (e.g. secretariats only), the check goes here, before this upsert.
+      await run(db, `INSERT INTO poll_ballots (poll_id, option_id, handle, created_at)
+          VALUES (?, ?, ?, ?)
+          ON CONFLICT(poll_id, handle) DO UPDATE SET
+            option_id = excluded.option_id, created_at = excluded.created_at`,
+        poll.id, optionId, me, now());
+      return json(200, await pollJson(db, poll, me));
+    }
+
+    const pollCloseMatch = /^\/polls\/(\d+)\/close$/.exec(path);
+    if (pollCloseMatch && method === 'POST') {
+      const me = await authHandle(db, request);
+      if (!me) return err(401, 'missing or unknown X-Profile-Handle');
+      const poll = await pollRowById(db, Number(pollCloseMatch[1]));
+      if (!poll) return err(404, 'poll not found');
+      if (poll.created_by !== me) return err(403, 'only the poll creator can close it');
+      await run(db, "UPDATE polls SET status = 'closed' WHERE id = ?", poll.id);
+      const updated = await pollRowById(db, poll.id);
+      return json(200, updated ? await pollJson(db, updated, me) : null);
+    }
     return err(404, 'not found');
   } catch (e) {
     const msg = e instanceof Error ? e.message : 'server error';
